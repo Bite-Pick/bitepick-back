@@ -27,9 +27,12 @@ import com.querydsl.core.BooleanBuilder;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.CaseBuilder;
 import com.querydsl.core.types.dsl.NumberExpression;
+import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -56,7 +59,33 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                 .then(1)
                 .otherwise(2);
 
-        return queryFactory
+        // 연관 데이터의 개수와 관계없이 주문 단위로 페이지를 확정한다.
+        List<Long> orderIds = queryFactory
+                .select(order.id)
+                .from(order)
+                .innerJoin(user).on(user.id.eq(order.user.id))
+                .where(
+                        user.userStatus.eq(UserStatus.ACTIVE),
+                        user.id.eq(userId),
+                        order.orderStatus.notIn(OrderStatus.PENDING, OrderStatus.FAILED),
+                        JPAExpressions.selectOne()
+                                .from(orderGoods)
+                                .innerJoin(goods).on(goods.id.eq(orderGoods.goods.id))
+                                .innerJoin(store).on(store.id.eq(goods.store.id))
+                                .where(orderGoods.order.id.eq(order.id))
+                                .exists()
+                )
+                .orderBy(statusOrder.asc(), acceptedPickupPriority.asc(),
+                        order.createdAt.desc(), order.id.desc())
+                .offset(pageable.getOffset())
+                .limit(pageable.getPageSize())
+                .fetch();
+
+        if (orderIds.isEmpty()) {
+            return List.of();
+        }
+
+        Map<Long, OrderListDTO> ordersById = queryFactory
                 .select(order, orderGoods, goods, store, storeImage, user, review, payment)
                 .from(order)
                 .innerJoin(orderGoods).on(orderGoods.order.id.eq(order.id))
@@ -66,22 +95,10 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                 .leftJoin(storeImage).on(storeImage.store.id.eq(store.id))
                 .leftJoin(review).on(review.orderGoods.id.eq(orderGoods.id))
                 .innerJoin(user).on(user.id.eq(order.user.id))
-                .where(
-                        user.userStatus.eq(UserStatus.ACTIVE)
-                                .and(user.id.eq(userId))
-                                .and(order.orderStatus.ne(OrderStatus.PENDING))
-                                .and(order.orderStatus.ne(OrderStatus.FAILED))
-                )
-                .orderBy(
-                        statusOrder.asc(),                 // 상태 우선순위
-                        acceptedPickupPriority.asc(),      // ACCEPTED 중 pickupTime 지난 순
-                        order.createdAt.desc()             // 나머지는 생성일 기준
-                )
-                .offset(pageable.getOffset())
-                .limit(pageable.getPageSize())
+                .where(order.id.in(orderIds))
                 .transform(
                         groupBy(order.id)
-                                .list(
+                                .as(
                                         Projections.constructor(OrderListDTO.class,
                                                 order.id,
                                                 order.orderStatus,
@@ -108,6 +125,24 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                                         )
                                 )
                 );
+
+        return orderIds.stream()
+                .filter(ordersById::containsKey)
+                .map(ordersById::get)
+                .map(this::deduplicateOrderGoods)
+                .toList();
+    }
+
+    private OrderListDTO deduplicateOrderGoods(final OrderListDTO dto) {
+        Map<Long, OrderListDTO.OrderGoodsInfo> goodsById = new LinkedHashMap<>();
+        dto.goodsList().forEach(item -> goodsById.putIfAbsent(item.orderGoodsId(), item));
+
+        return new OrderListDTO(
+                dto.orderId(), dto.orderStatus(), dto.createdAt(), dto.memo(),
+                dto.storeId(), dto.storeName(), dto.imageUrls(), List.copyOf(goodsById.values()),
+                dto.reviewIds(), dto.payType(), dto.easyPayProvider(), dto.latitude(), dto.longitude(),
+                dto.pickupTime(), dto.address(), dto.discount(), dto.isReviewWritten()
+        );
     }
 
     @Override
