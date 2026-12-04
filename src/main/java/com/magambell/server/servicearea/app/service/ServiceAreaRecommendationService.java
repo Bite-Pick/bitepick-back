@@ -5,6 +5,7 @@ import com.magambell.server.servicearea.app.port.in.request.ServiceAreaRecommend
 import com.magambell.server.servicearea.app.port.out.ServiceAreaQueryPort;
 import com.magambell.server.servicearea.app.port.out.response.ServiceAreaRecommendationResponse;
 import com.magambell.server.servicearea.domain.entity.ServiceArea;
+import com.magambell.server.servicearea.domain.enums.ServiceAreaRecommendationMode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,8 @@ public class ServiceAreaRecommendationService implements ServiceAreaRecommendati
         double latitude = request.latitude();
         double longitude = request.longitude();
         var serviceAreas = serviceAreaQueryPort.findEnabledServiceAreas().stream()
+                .filter(area -> request.mode() != ServiceAreaRecommendationMode.OTHER
+                        || !isWithinBounds(area, request))
                 .sorted(Comparator
                         .comparingDouble((ServiceArea area) -> distanceMeters(latitude, longitude, area))
                         .thenComparing(ServiceArea::getId))
@@ -34,6 +37,13 @@ public class ServiceAreaRecommendationService implements ServiceAreaRecommendati
                 .toList();
 
         return new ServiceAreaRecommendationResponse(serviceAreas);
+    }
+
+    private boolean isWithinBounds(ServiceArea area, ServiceAreaRecommendationServiceRequest request) {
+        return area.getLatitude() >= request.swLatitude()
+                && area.getLatitude() <= request.neLatitude()
+                && area.getLongitude() >= request.swLongitude()
+                && area.getLongitude() <= request.neLongitude();
     }
 
     private double distanceMeters(double latitude, double longitude, ServiceArea area) {
