@@ -1,6 +1,7 @@
 package com.magambell.server.servicearea.app.service;
 
 import com.magambell.server.servicearea.app.port.in.ServiceAreaRecommendationUseCase;
+import com.magambell.server.servicearea.app.port.in.request.ServiceAreaRecommendationServiceRequest;
 import com.magambell.server.servicearea.app.port.out.ServiceAreaQueryPort;
 import com.magambell.server.servicearea.app.port.out.response.ServiceAreaRecommendationResponse;
 import com.magambell.server.servicearea.domain.entity.ServiceArea;
@@ -21,7 +22,9 @@ public class ServiceAreaRecommendationService implements ServiceAreaRecommendati
     private final ServiceAreaQueryPort serviceAreaQueryPort;
 
     @Override
-    public ServiceAreaRecommendationResponse recommendServiceAreas(double latitude, double longitude) {
+    public ServiceAreaRecommendationResponse recommendServiceAreas(ServiceAreaRecommendationServiceRequest request) {
+        double latitude = request.latitude();
+        double longitude = request.longitude();
         var serviceAreas = serviceAreaQueryPort.findEnabledServiceAreas().stream()
                 .sorted(Comparator
                         .comparingDouble((ServiceArea area) -> distanceMeters(latitude, longitude, area))
