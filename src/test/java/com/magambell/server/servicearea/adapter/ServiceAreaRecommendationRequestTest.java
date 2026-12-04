@@ -105,9 +105,14 @@ class ServiceAreaRecommendationRequestTest {
 
     @ParameterizedTest
     @CsvSource({
-            "swLatitude, -90.1", "neLatitude, 90.1",
-            "swLongitude, -180.1", "neLongitude, 180.1",
-            "swLatitude, NaN", "neLongitude, Infinity", "swLongitude, invalid",
+            "swLatitude, -90.1", "swLatitude, 90.1",
+            "neLatitude, -90.1", "neLatitude, 90.1",
+            "swLongitude, -180.1", "swLongitude, 180.1",
+            "neLongitude, -180.1", "neLongitude, 180.1",
+            "swLatitude, NaN", "swLongitude, NaN", "neLatitude, NaN", "neLongitude, NaN",
+            "swLatitude, Infinity", "swLongitude, -Infinity", "neLatitude, -Infinity", "neLongitude, Infinity",
+            "swLatitude, invalid", "swLongitude, invalid", "neLatitude, invalid", "neLongitude, invalid",
+            "swLatitude, ''", "swLongitude, ''", "neLatitude, ''", "neLongitude, ''",
             "swLatitude, 37.30", "swLongitude, 127.06"
     })
     @DisplayName("잘못된 범위 좌표와 역전된 남서·북동 범위는 400을 반환한다")
@@ -119,6 +124,20 @@ class ServiceAreaRecommendationRequestTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         verifyNoInteractions(useCase);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-90, -180, 90, 180", "-90, -180, -90, -180", "90, 180, 90, 180"})
+    @DisplayName("OTHER 검색 범위는 유효 위·경도의 최솟값과 최댓값을 허용한다")
+    void acceptsBoundsAtCoordinateLimits(String swLatitude, String swLongitude,
+                                       String neLatitude, String neLongitude) throws Exception {
+        MultiValueMap<String, String> parameters = otherParameters();
+        parameters.set("swLatitude", swLatitude);
+        parameters.set("swLongitude", swLongitude);
+        parameters.set("neLatitude", neLatitude);
+        parameters.set("neLongitude", neLongitude);
+
+        mockMvc.perform(request().params(parameters)).andExpect(status().isOk());
     }
 
     @Test
