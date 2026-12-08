@@ -12,6 +12,7 @@ public enum ErrorCode {
     DUPLICATE_NICKNAME("중복된 닉네임 입니다."),
     DUPLICATE_GOODS("이미 등록된 바이트백입니다."),
     DUPLICATE_REVIEW("이미 등록된 리뷰입니다."),
+    DUPLICATE_REVIEW_REPLY("이미 등록된 리뷰 답글입니다."),
     DUPLICATE_FAVORITE("이미 즐겨찾기한 매장입니다."),
     DUPLICATE_NOTIFICATION_STORE("이미 알림 받기로한 매장입니다."),
     DUPLICATE_OPEN_REGION_REQUEST("이미 오픈 요청된 지역입니다."),
@@ -40,7 +41,9 @@ public enum ErrorCode {
     INVALID_STORE_OWNER("잘못된 접근입니다."),
     INVALID_PAYMENT_STATUS("사용하지 않는 값 입니다."),
     INVALID_REVIEW_RATING("아쉬워요, 적당해요, 좋아요, 최고예요 중 선택해 주세요."),
+    INVALID_REVIEW_REPLY_CONTENT("답글은 1자 이상 500자 이하로 작성해 주세요."),
     INVALID_REJECT_REASON("선택할 수 없는 주문 거절 사유입니다."),
+    INVALID_CURSOR("유효하지 않은 커서입니다."),
 
     INVALID_PORT_ONE_ACCESS_TOKEN("토큰 발급 실패"),
     INVALID_PAYMENT_STATUS_PAID("결제가 완료되지 않았습니다."),
@@ -81,6 +84,7 @@ public enum ErrorCode {
     FAVORITE_NOT_FOUND("즐겨찾기한 매장을 찾을 수 없습니다."),
     FCM_NOT_FOUND("알림 설정한 매장을 찾을 수 없습니다."),
     REVIEW_NOT_FOUND("리뷰를 찾을 수 없습니다."),
+    REVIEW_REPLY_NOT_FOUND("리뷰 답글을 찾을 수 없습니다."),
     BANNER_NOT_FOUND("배너가 존재하지 않았습니다."),
     NOT_FOUND_REGION("지역 정보를 찾을 수 없습니다."),
 
@@ -88,6 +92,7 @@ public enum ErrorCode {
     JWT_VERIFY_EXPIRED("인증정보가 만료 됐습니다."),
     JWT_VALIDATE_ERROR("유효한 인증정보가 아닙니다."),
     JWT_TOKEN_EMPTY("토큰값이 존재하지 않습니다."),
+    ACCESS_DENIED("해당 요청에 대한 권한이 없습니다."),
 
     FIREBASE_INIT_FAILED("Firebase 초기화에 실패했습니다."),
     FIREBASE_SEND_FAILED("Firebase 메세지 발송에 실패했습니다."),

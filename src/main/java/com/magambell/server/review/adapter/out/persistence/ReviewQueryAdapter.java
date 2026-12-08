@@ -7,15 +7,20 @@ import com.magambell.server.order.domain.entity.OrderGoods;
 import com.magambell.server.review.app.port.in.request.ReviewListServiceRequest;
 import com.magambell.server.review.app.port.in.request.ReviewRatingAllServiceRequest;
 import com.magambell.server.review.app.port.in.request.ReviewReportListServiceRequest;
+import com.magambell.server.review.app.port.in.request.ReviewStoreServiceRequest;
 import com.magambell.server.review.app.port.out.ReviewQueryPort;
+import com.magambell.server.review.app.port.out.response.OwnerReviewCountDTO;
 import com.magambell.server.review.app.port.out.response.ReviewListDTO;
 import com.magambell.server.review.app.port.out.response.ReviewRatingSummaryDTO;
 import com.magambell.server.review.app.port.out.response.ReviewReportListDTO;
+import com.magambell.server.review.app.port.out.response.ReviewStoreItemDTO;
+import com.magambell.server.review.app.port.out.response.ReviewStoreSummaryDTO;
 import com.magambell.server.review.domain.enums.ReviewStatus;
 import com.magambell.server.review.domain.entity.Review;
 import com.magambell.server.review.domain.repository.ReviewReportRepository;
 import com.magambell.server.review.domain.repository.ReviewRepository;
 import com.magambell.server.user.domain.entity.User;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -49,6 +54,16 @@ public class ReviewQueryAdapter implements ReviewQueryPort {
     }
 
     @Override
+    public List<ReviewStoreItemDTO> getStoreReviewList(final ReviewStoreServiceRequest request, final Long storeId) {
+        return reviewRepository.getStoreReviewList(request, storeId);
+    }
+
+    @Override
+    public ReviewStoreSummaryDTO getStoreReviewSummary(final Long storeId) {
+        return reviewRepository.getStoreReviewSummary(storeId);
+    }
+
+    @Override
     public Review findByIdAndUserId(final Long reviewId, final Long userId) {
         return reviewRepository.findByIdAndUserIdAndReviewStatus(reviewId, userId, ReviewStatus.ACTIVE)
                 .orElseThrow(() -> new NotFoundException(ErrorCode.REVIEW_NOT_FOUND));
@@ -63,6 +78,12 @@ public class ReviewQueryAdapter implements ReviewQueryPort {
     @Override
     public List<ReviewReportListDTO> getReviewReportList(final ReviewReportListServiceRequest request, final Pageable pageable) {
         return reviewReportRepository.getReviewReportList(request, pageable);
+    }
+
+    @Override
+    public List<OwnerReviewCountDTO> getOwnerReviewCounts(final LocalDateTime startAt,
+                                                          final LocalDateTime endAt) {
+        return reviewRepository.getOwnerReviewCounts(startAt, endAt);
     }
 
 }
