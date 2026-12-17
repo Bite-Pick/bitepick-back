@@ -16,6 +16,8 @@ public class CorsConfig {
 
         config.setAllowCredentials(true);
         config.setAllowedOriginPatterns(List.of(
+                "https://sdt0-e7ceb.web.app",
+                "http://localhost:5080",
                 "http://localhost:3000",
                 "http://localhost:5500",
                 "http://localhost:8080",
