@@ -23,6 +23,12 @@ public class OrderQueryAdapter implements OrderQueryPort {
     private final OrderRepository orderRepository;
 
     @Override
+    public List<Long> findReviewReminderOrderIds(final LocalDateTime startInclusive,
+                                                final LocalDateTime endExclusive, final int limit) {
+        return orderRepository.findReviewReminderOrderIds(startInclusive, endExclusive, limit);
+    }
+
+    @Override
     public Order findById(final Long orderId) {
         return orderRepository.findById(orderId)
                 .orElseThrow(() -> new NotFoundException(ErrorCode.ORDER_NOT_FOUND));

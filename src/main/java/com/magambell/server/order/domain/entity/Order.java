@@ -5,6 +5,7 @@ import com.magambell.server.order.app.port.in.dto.CreateOrderDTO;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.order.domain.enums.PickupNotificationStatus;
 import com.magambell.server.order.domain.enums.RejectReason;
+import com.magambell.server.order.domain.enums.ReviewReminderStatus;
 import com.magambell.server.payment.domain.entity.Payment;
 import com.magambell.server.payment.domain.enums.PaymentCompletionType;
 import com.magambell.server.user.domain.entity.User;
@@ -49,6 +50,9 @@ public class Order extends BaseTimeEntity {
     // UTC 기준 픽업 완료 시각. 기존 완료 주문은 null을 유지한다.
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "review_reminder_status", nullable = false, length = 20)
+    private ReviewReminderStatus reviewReminderStatus = ReviewReminderStatus.NOT_PROCESSED;
     @Enumerated(EnumType.STRING)
     private PickupNotificationStatus pickupNotificationStatus;
     @Enumerated(EnumType.STRING)
