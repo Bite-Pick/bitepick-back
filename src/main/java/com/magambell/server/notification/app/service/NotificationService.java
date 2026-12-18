@@ -17,8 +17,10 @@ import com.magambell.server.notification.app.port.out.dto.FcmTokenDTO;
 import com.magambell.server.notification.domain.entity.FcmToken;
 import com.magambell.server.notification.infra.FirebaseNotificationSender;
 import com.magambell.server.order.app.port.out.OrderQueryPort;
+import com.magambell.server.order.app.port.out.OrderCommandPort;
 import com.magambell.server.order.domain.entity.Order;
 import com.magambell.server.order.domain.entity.OrderGoods;
+import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.review.app.port.out.ReviewQueryPort;
 import com.magambell.server.review.app.port.out.response.OwnerReviewCountDTO;
 import com.magambell.server.store.app.port.out.StoreQueryPort;
@@ -26,6 +28,7 @@ import com.magambell.server.store.domain.entity.Store;
 import com.magambell.server.user.app.port.out.UserQueryPort;
 import com.magambell.server.user.domain.entity.User;
 import com.magambell.server.user.domain.enums.UserRole;
+import com.magambell.server.user.domain.enums.UserStatus;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -39,6 +42,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -50,6 +55,8 @@ public class NotificationService implements NotificationUseCase {
     private static final String STORE_ID_KEY = "storeId";
     private static final String ORDER_TYPE = "ORDER";
     private static final String STORE_OPEN_TYPE = "STORE_OPEN";
+    private static final String REVIEW_REMINDER_TYPE = "REVIEW_REMINDER";
+    private static final String REVIEW_REMINDER_BODY = "%s 어떠셨어요? 리뷰를 남겨주세요";
 
     private static final String UNIFIED_NOTIFICATION_TITLE = "바이트픽";
     private static final String STORE_APPROVED_TITLE = "🎉 바이트픽 가입 심사 완료!";
@@ -67,6 +74,7 @@ public class NotificationService implements NotificationUseCase {
     private final StoreQueryPort storeQueryPort;
     private final UserQueryPort userQueryPort;
     private final OrderQueryPort orderQueryPort;
+    private final OrderCommandPort orderCommandPort;
     private final ReviewQueryPort reviewQueryPort;
 
     @Transactional
@@ -248,6 +256,61 @@ public class NotificationService implements NotificationUseCase {
 
             order.markPickupNotificationSent();
         });
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, readOnly = true)
+    @Override
+    public void notifyReviewReminder(final Long orderId, final LocalDateTime startInclusive,
+                                     final LocalDateTime endExclusive) {
+        if (!orderCommandPort.tryProcessReviewReminder(orderId, startInclusive, endExclusive)) {
+            return;
+        }
+
+        // 처리 상태 커밋 이후 새 영속성 컨텍스트에서 조회한다. 호출자의 기존 주문 객체를 사용하지 않는다.
+        Order order = orderQueryPort.findById(orderId);
+        User customer = order.getUser();
+        if (order.getOrderStatus() != OrderStatus.COMPLETED
+                || customer.getUserRole() != UserRole.CUSTOMER
+                || customer.getUserStatus() != UserStatus.ACTIVE
+                || order.getCompletedAt() == null
+                || order.getCompletedAt().isBefore(startInclusive)
+                || !order.getCompletedAt().isBefore(endExclusive)) {
+            log.info("리뷰 리마인드 대상 조건 변경으로 건너뜀 - orderId: {}", orderId);
+            return;
+        }
+
+        FcmTokenDTO token = notificationQueryPort.findWithAllByUserIdAndStoreIsNull(customer);
+        if (token == null || token.token() == null || token.token().isBlank()) {
+            log.info("리뷰 리마인드 대상 토큰 없음 - orderId: {}", orderId);
+            return;
+        }
+
+        List<OrderGoods> orderGoodsList = order.getOrderGoodsList();
+        // 현재 주문 생성은 상품 1개만 지원한다. 잘못된 리뷰 화면으로 안내하지 않도록 예외 데이터는 제외한다.
+        if (orderGoodsList.size() != 1) {
+            log.warn("리뷰 리마인드 주문 상품 수 확인 필요 - orderId: {}, count: {}", orderId, orderGoodsList.size());
+            return;
+        }
+        OrderGoods orderGoods = orderGoodsList.get(0);
+        Store store = orderGoods.getGoods().getStore();
+        Map<String, String> data = Map.of(
+                TYPE_KEY, REVIEW_REMINDER_TYPE,
+                "orderId", String.valueOf(orderId),
+                "orderGoodsId", String.valueOf(orderGoods.getId()),
+                STORE_ID_KEY, String.valueOf(store.getId())
+        );
+        // READ_COMMITTED로 최신 커밋된 작성 이력을 확인하며, 삭제된 리뷰도 제외한다.
+        if (reviewQueryPort.existsReviewHistoryByOrderId(orderId)) {
+            log.info("리뷰 작성 이력으로 리마인드 건너뜀 - orderId: {}", orderId);
+            return;
+        }
+
+        try {
+            send(REVIEW_REMINDER_BODY.formatted(store.getName()), token, data);
+        } catch (RuntimeException e) {
+            // Firebase 설정 오류 등도 기록하고 종료한다. 이미 확정한 처리 상태는 되돌리지 않는다.
+            log.error("리뷰 리마인드 발송 실패 - orderId: {}", orderId, e);
+        }
     }
 
     @Override

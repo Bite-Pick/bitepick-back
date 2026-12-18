@@ -34,6 +34,8 @@ public interface NotificationUseCase {
 
     void notifyPickup(LocalDateTime pickupTime);
 
+    void notifyReviewReminder(Long orderId, LocalDateTime startInclusive, LocalDateTime endExclusive);
+
     void notifyNewSignupStoreReview(UserRole userRole);
 
     void notifyStoreApproved(User user);

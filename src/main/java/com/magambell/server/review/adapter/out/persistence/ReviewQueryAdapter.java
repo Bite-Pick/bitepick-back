@@ -33,6 +33,11 @@ public class ReviewQueryAdapter implements ReviewQueryPort {
     public final ReviewReportRepository reviewReportRepository;
 
     @Override
+    public boolean existsReviewHistoryByOrderId(final Long orderId) {
+        return reviewRepository.existsByOrderGoodsOrderId(orderId);
+    }
+
+    @Override
     public boolean existsOrderAndReview(final OrderGoods orderGoods, final User user) {
         return reviewRepository.existsByOrderGoodsIdAndUserIdAndReviewStatus(orderGoods.getId(), user.getId(),
                 ReviewStatus.ACTIVE);
