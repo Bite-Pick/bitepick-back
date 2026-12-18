@@ -308,6 +308,27 @@ class ReviewReminderRepositoryTest {
         verifyNoInteractions(firebaseNotificationSender);
     }
 
+    @Test
+    @DisplayName("배치용 조회는 ID 순으로 다음 묶음을 읽고 미처리 상태로 남은 이전 ID도 다시 포함하지 않는다")
+    void paginatesCandidatesByIdWithoutRevisitingPreviousOrders() {
+        Long first = createOrder(customerId, START.plusSeconds(30));
+        Long second = createOrder(customerId, START);
+        Long third = createOrder(customerId, START.plusSeconds(10));
+        Long reviewed = createOrder(customerId, START);
+        addReview(reviewed, true);
+        Long processed = createOrder(customerId, START);
+        claim(processed);
+        createOrder(customerId, END);
+
+        List<Long> firstBatch = queryPort.findReviewReminderOrderIdsAfter(START, END, null, 2);
+        List<Long> secondBatch = queryPort.findReviewReminderOrderIdsAfter(START, END, second, 2);
+
+        assertThat(firstBatch).containsExactly(first, second);
+        assertThat(secondBatch).containsExactly(third);
+        assertThat(queryPort.findReviewReminderOrderIdsAfter(START, END, third, 2)).isEmpty();
+        assertThat(reminderStatus(first)).isEqualTo(ReviewReminderStatus.NOT_PROCESSED);
+    }
+
     private User createUser(final String name, final UserRole role) {
         User user = new UserSocialAccountDTO(name + "@test.com", name, name, "01012345678",
                 ProviderType.KAKAO, name, role).toUser();

@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
+import org.springframework.transaction.annotation.Transactional;
 
 @RequiredArgsConstructor
 @Adapter
@@ -26,6 +27,14 @@ public class OrderQueryAdapter implements OrderQueryPort {
     public List<Long> findReviewReminderOrderIds(final LocalDateTime startInclusive,
                                                 final LocalDateTime endExclusive, final int limit) {
         return orderRepository.findReviewReminderOrderIds(startInclusive, endExclusive, limit);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public List<Long> findReviewReminderOrderIdsAfter(final LocalDateTime startInclusive,
+                                                     final LocalDateTime endExclusive,
+                                                     final Long afterOrderId, final int limit) {
+        return orderRepository.findReviewReminderOrderIdsAfter(startInclusive, endExclusive, afterOrderId, limit);
     }
 
     @Override

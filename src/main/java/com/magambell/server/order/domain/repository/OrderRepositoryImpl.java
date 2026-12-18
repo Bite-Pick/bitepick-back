@@ -59,6 +59,22 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
     }
 
     @Override
+    public List<Long> findReviewReminderOrderIdsAfter(final LocalDateTime startInclusive,
+                                                     final LocalDateTime endExclusive,
+                                                     final Long afterOrderId, final int limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("limit must be positive");
+        }
+        return queryFactory.select(order.id)
+                .from(order)
+                .where(reviewReminderEligible(startInclusive, endExclusive),
+                        afterOrderId == null ? null : order.id.gt(afterOrderId))
+                .orderBy(order.id.asc())
+                .limit(limit)
+                .fetch();
+    }
+
+    @Override
     public long processReviewReminderIfEligible(final Long orderId, final LocalDateTime startInclusive,
                                                 final LocalDateTime endExclusive) {
         return queryFactory.update(order)
