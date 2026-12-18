@@ -136,7 +136,7 @@ class PaymentRepositoryImplTest {
 
         CreateOrderDTO createOrderDTO = new CreateOrderDTO(user, goods, 1, 9000, LocalDateTime.now(), "test");
         Order createOrder = createOrderDTO.toOrder();
-        createOrder.completed();
+        createOrder.completed(LocalDateTime.now(java.time.ZoneOffset.UTC));
         saveOrder = orderRepository.save(createOrder);
 
         Payment savePayment = new CreatePaymentDTO(createOrder, 9000, PaymentStatus.PAID).toPayment();

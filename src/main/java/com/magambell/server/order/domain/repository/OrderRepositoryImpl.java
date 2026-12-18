@@ -103,6 +103,7 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                                                 order.id,
                                                 order.orderStatus,
                                                 order.createdAt,
+                                                order.completedAt,
                                                 order.memo,
                                                 store.id,
                                                 store.name,
@@ -138,7 +139,7 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
         dto.goodsList().forEach(item -> goodsById.putIfAbsent(item.orderGoodsId(), item));
 
         return new OrderListDTO(
-                dto.orderId(), dto.orderStatus(), dto.createdAt(), dto.memo(),
+                dto.orderId(), dto.orderStatus(), dto.createdAt(), dto.completedAt(), dto.memo(),
                 dto.storeId(), dto.storeName(), dto.imageUrls(), List.copyOf(goodsById.values()),
                 dto.reviewIds(), dto.payType(), dto.easyPayProvider(), dto.latitude(), dto.longitude(),
                 dto.pickupTime(), dto.address(), dto.discount(), dto.isReviewWritten()

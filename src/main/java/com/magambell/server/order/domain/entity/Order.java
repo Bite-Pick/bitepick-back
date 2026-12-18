@@ -46,6 +46,9 @@ public class Order extends BaseTimeEntity {
     private OrderStatus orderStatus;
     private Integer totalPrice;
     private LocalDateTime pickupTime;
+    // UTC 기준 픽업 완료 시각. 기존 완료 주문은 null을 유지한다.
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
     @Enumerated(EnumType.STRING)
     private PickupNotificationStatus pickupNotificationStatus;
     @Enumerated(EnumType.STRING)
@@ -119,8 +122,9 @@ public class Order extends BaseTimeEntity {
         this.payment.cancel(PaymentCompletionType.REDIRECT);
     }
 
-    public void completed() {
+    public void completed(final LocalDateTime completedAt) {
         this.orderStatus = OrderStatus.COMPLETED;
+        this.completedAt = completedAt;
     }
 
     public void cancelled(final PaymentCompletionType paymentCompletionType) {

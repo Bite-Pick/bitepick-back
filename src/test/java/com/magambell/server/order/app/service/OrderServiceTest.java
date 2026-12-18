@@ -229,7 +229,7 @@ class OrderServiceTest {
         // given
         CreateOrderDTO createOrderDTO = new CreateOrderDTO(user, goods, 1, 9000, LocalDateTime.now(), "test");
         Order createOrder = createOrderDTO.toOrder();
-        createOrder.completed();
+        createOrder.completed(LocalDateTime.now(java.time.ZoneOffset.UTC));
         orderRepository.save(createOrder);
 
         CreateOrderDTO createOrderDTO2 = new CreateOrderDTO(user, goods, 1, 9000, LocalDateTime.now(), "test");
@@ -255,7 +255,7 @@ class OrderServiceTest {
         // given
         CreateOrderDTO createOrderDTO = new CreateOrderDTO(user, goods, 1, 9000, LocalDateTime.now(), "test");
         Order createOrder = createOrderDTO.toOrder();
-        createOrder.completed();
+        createOrder.completed(LocalDateTime.now(java.time.ZoneOffset.UTC));
         orderRepository.save(createOrder);
 
         Payment payment = new CreatePaymentDTO(createOrder, 9000, PaymentStatus.PAID).toPayment();
@@ -487,7 +487,7 @@ class OrderServiceTest {
                 .cancelPayment(eq(MERCHANT_UID_PREFIX + order.getId()), eq(18000), eq("고객님 주문 취소"));
     }
 
-    @DisplayName("주문을 승인하면 상태가 ACCEPTED로 변경된다.")
+    @DisplayName("픽업 완료 시 COMPLETED 상태와 UTC 완료 시각을 저장한다.")
     @Test
     void completedOrder() {
         // given
@@ -504,11 +504,14 @@ class OrderServiceTest {
         paymentRepository.save(payment);
 
         // when
+        LocalDateTime beforeCompletion = LocalDateTime.now(java.time.ZoneOffset.UTC).minusSeconds(1);
         orderService.completedOrder(order.getId(), owner.getId());
+        LocalDateTime afterCompletion = LocalDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(1);
 
         // then
         Order result = orderRepository.findById(order.getId()).orElseThrow();
         assertThat(result.getOrderStatus()).isEqualTo(COMPLETED);
+        assertThat(result.getCompletedAt()).isBetween(beforeCompletion, afterCompletion);
     }
 
     @DisplayName("픽업 시간이 상품 판매 시간대(LocalTime)에 맞으면 주문 생성 성공")
@@ -554,7 +557,7 @@ class OrderServiceTest {
         );
         CreateOrderDTO createOrderDTO = new CreateOrderDTO(user, goods, i, 9000, pickupTime, "test");
         Order createOrder = createOrderDTO.toOrder();
-        createOrder.completed();
+        createOrder.completed(LocalDateTime.now(java.time.ZoneOffset.UTC));
         return createOrder;
     }
 

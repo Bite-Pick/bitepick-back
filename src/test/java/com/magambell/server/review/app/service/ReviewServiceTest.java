@@ -187,7 +187,7 @@ class ReviewServiceTest {
         userRepository.save(owner);
         CreateOrderDTO createOrderDTO = new CreateOrderDTO(user, goods, 1, 9000, LocalDateTime.now(), "test");
         Order createOrder = createOrderDTO.toOrder();
-        createOrder.completed();
+        createOrder.completed(LocalDateTime.now(java.time.ZoneOffset.UTC));
         order = orderRepository.save(createOrder);
         orderGoods = order.getOrderGoodsList().get(0);
     }
@@ -1115,7 +1115,7 @@ class ReviewServiceTest {
     private Review createReview(int i) {
         CreateOrderDTO createOrderDTO = new CreateOrderDTO(user, goods, 1, 9000, LocalDateTime.now(), "test");
         Order createOrder = createOrderDTO.toOrder();
-        createOrder.completed();
+        createOrder.completed(LocalDateTime.now(java.time.ZoneOffset.UTC));
         order = orderRepository.save(createOrder);
         orderGoods = order.getOrderGoodsList().get(0);
 
@@ -1181,7 +1181,7 @@ class ReviewServiceTest {
         CreateOrderDTO createOrderDTO = new CreateOrderDTO(
                 user, targetGoods, 1, targetGoods.getSalePrice(), LocalDateTime.now(), "test");
         Order createOrder = createOrderDTO.toOrder();
-        createOrder.completed();
+        createOrder.completed(LocalDateTime.now(java.time.ZoneOffset.UTC));
         Order savedOrder = orderRepository.save(createOrder);
         return savedOrder.getOrderGoodsList().get(0);
     }
