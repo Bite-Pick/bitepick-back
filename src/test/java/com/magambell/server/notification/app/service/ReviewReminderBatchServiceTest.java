@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -151,8 +152,8 @@ class ReviewReminderBatchServiceTest {
     }
 
     @Test
-    @DisplayName("조회 실패한 구간은 다음 실행에서 재시도하지 않고 종료 시각 이후부터 처리한다")
-    void advancesWindowEvenWhenQueryFails() {
+    @DisplayName("첫 조회가 실패해도 최초 시작점을 유지하고 조회 완료 후에만 구간을 이동한다")
+    void preservesInitialStartWhenFirstQueryFails() {
         when(orderQueryPort.findReviewReminderOrderIdsAfter(START, END, null, 100))
                 .thenThrow(new IllegalStateException("DB unavailable"));
 
@@ -160,8 +161,75 @@ class ReviewReminderBatchServiceTest {
         service.notifyReviewReminders(RUN_AT.plusMinutes(2));
 
         verify(orderQueryPort).findReviewReminderOrderIdsAfter(START, END, null, 100);
-        verify(orderQueryPort).findReviewReminderOrderIdsAfter(END, END.plusMinutes(2), null, 100);
+        service.notifyReviewReminders(RUN_AT.plusMinutes(3));
+
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(START, END.plusMinutes(2), null, 100);
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(END.plusMinutes(2), END.plusMinutes(3), null, 100);
         verifyNoMoreInteractions(orderQueryPort);
+    }
+
+    @Test
+    @DisplayName("중간 페이지 조회 실패 후에는 이전 ID 커서를 버리고 같은 시작 구간을 재조회한다")
+    void reReadsWindowAfterPageFailure() {
+        List<Long> firstBatch = LongStream.rangeClosed(1, 100).boxed().toList();
+        when(orderQueryPort.findReviewReminderOrderIdsAfter(START, END, null, 100)).thenReturn(firstBatch);
+        when(orderQueryPort.findReviewReminderOrderIdsAfter(START, END, 100L, 100))
+                .thenThrow(new IllegalStateException("Second page unavailable"));
+
+        assertThatThrownBy(() -> service.notifyReviewReminders(RUN_AT)).isInstanceOf(IllegalStateException.class);
+        // 재조회에서는 이미 PROCESSED인 1~100번 주문이 제외된 결과를 반환한다.
+        when(orderQueryPort.findReviewReminderOrderIdsAfter(START, END.plusMinutes(1), null, 100))
+                .thenReturn(List.of(101L));
+        service.notifyReviewReminders(RUN_AT.plusMinutes(1));
+
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(START, END.plusMinutes(1), null, 100);
+        for (long id = 1; id <= 100; id++) {
+            verify(notificationUseCase).notifyReviewReminder(id, START, END);
+        }
+        verify(notificationUseCase).notifyReviewReminder(101L, START, END.plusMinutes(1));
+        verifyNoMoreInteractions(notificationUseCase);
+    }
+
+    @Test
+    @DisplayName("정상 실행 이후 조회가 실패해도 마지막으로 조회 완료한 구간 끝을 유지한다")
+    void preservesCompletedWindowAfterLaterQueryFailure() {
+        service.notifyReviewReminders(RUN_AT);
+        when(orderQueryPort.findReviewReminderOrderIdsAfter(END, END.plusMinutes(1), null, 100))
+                .thenThrow(new IllegalStateException("DB unavailable"));
+
+        assertThatThrownBy(() -> service.notifyReviewReminders(RUN_AT.plusMinutes(1)))
+                .isInstanceOf(IllegalStateException.class);
+        service.notifyReviewReminders(RUN_AT.plusMinutes(3));
+
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(END, END.plusMinutes(3), null, 100);
+    }
+
+    @Test
+    @DisplayName("첫 실행이 연속 실패해도 시작점을 유지하며 같은 분에도 재조회할 수 있다")
+    void preservesStartAcrossRepeatedFailures() {
+        when(orderQueryPort.findReviewReminderOrderIdsAfter(START, END, null, 100))
+                .thenThrow(new IllegalStateException("DB unavailable"));
+
+        assertThatThrownBy(() -> service.notifyReviewReminders(RUN_AT)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.notifyReviewReminders(RUN_AT)).isInstanceOf(IllegalStateException.class);
+        service.notifyReviewReminders(RUN_AT.plusMinutes(2));
+
+        verify(orderQueryPort, times(2)).findReviewReminderOrderIdsAfter(START, END, null, 100);
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(START, END.plusMinutes(2), null, 100);
+    }
+
+    @Test
+    @DisplayName("조회 실패한 구간이 있어도 재시작하면 기록을 초기화하고 직전 1분만 조회한다")
+    void dropsFailedWindowAfterRestart() {
+        when(orderQueryPort.findReviewReminderOrderIdsAfter(START, END, null, 100))
+                .thenThrow(new IllegalStateException("DB unavailable"));
+        assertThatThrownBy(() -> service.notifyReviewReminders(RUN_AT)).isInstanceOf(IllegalStateException.class);
+
+        ReviewReminderBatchService restarted = new ReviewReminderBatchService(orderQueryPort, notificationUseCase);
+        restarted.notifyReviewReminders(RUN_AT.plusHours(2));
+
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(START.plusHours(2), END.plusHours(2), null, 100);
+        verifyNoInteractions(notificationUseCase);
     }
 
     @Test

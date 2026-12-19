@@ -5,6 +5,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.magambell.server.auth.domain.ProviderType;
 import com.magambell.server.common.config.JpaAuditingConfig;
@@ -16,6 +21,9 @@ import com.magambell.server.notification.app.port.out.NotificationCommandPort;
 import com.magambell.server.notification.app.port.out.NotificationQueryPort;
 import com.magambell.server.notification.app.port.out.dto.FcmTokenDTO;
 import com.magambell.server.notification.app.service.NotificationService;
+import com.magambell.server.notification.app.service.ReviewReminderBatchService;
+import com.google.firebase.messaging.FirebaseMessagingException;
+import com.google.firebase.messaging.MessagingErrorCode;
 import com.magambell.server.notification.infra.FirebaseNotificationSender;
 import com.magambell.server.order.adapter.out.persistence.OrderCommandAdapter;
 import com.magambell.server.order.adapter.out.persistence.OrderQueryAdapter;
@@ -327,6 +335,35 @@ class ReviewReminderRepositoryTest {
         assertThat(secondBatch).containsExactly(third);
         assertThat(queryPort.findReviewReminderOrderIdsAfter(START, END, third, 2)).isEmpty();
         assertThat(reminderStatus(first)).isEqualTo(ReviewReminderStatus.NOT_PROCESSED);
+    }
+
+    @Test
+    @DisplayName("페이지 조회 실패 후 구간을 재조회해도 발송 실패를 포함한 PROCESSED 주문은 재발송하지 않는다")
+    void resumesFailedPageWithoutResendingProcessedOrders() throws Exception {
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < 101; i++) {
+            ids.add(createOrder(customerId, START));
+        }
+        OrderQueryPort flakyQueryPort = mock(OrderQueryPort.class, delegatesTo(queryPort));
+        doThrow(new IllegalStateException("Second page unavailable"))
+                .when(flakyQueryPort).findReviewReminderOrderIdsAfter(START, END, ids.get(99), 100);
+        when(notificationQueryPort.findWithAllByUserIdAndStoreIsNull(any(User.class)))
+                .thenReturn(new FcmTokenDTO(1L, "customer-token", customerId, null, null));
+        FirebaseMessagingException failure = mock(FirebaseMessagingException.class);
+        when(failure.getMessagingErrorCode()).thenReturn(MessagingErrorCode.UNAVAILABLE);
+        doThrow(failure).doNothing().when(firebaseNotificationSender).send(any(), any(), any(), any());
+        ReviewReminderBatchService batch = new ReviewReminderBatchService(flakyQueryPort, notificationUseCase);
+
+        assertThatThrownBy(() -> batch.notifyReviewReminders(END.plusHours(1)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(reminderStatus(ids.get(0))).isEqualTo(ReviewReminderStatus.PROCESSED);
+        assertThat(reminderStatus(ids.get(100))).isEqualTo(ReviewReminderStatus.NOT_PROCESSED);
+
+        batch.notifyReviewReminders(END.plusHours(1).plusMinutes(1));
+
+        verify(flakyQueryPort).findReviewReminderOrderIdsAfter(START, END.plusMinutes(1), null, 100);
+        verify(firebaseNotificationSender, times(101)).send(any(), any(), any(), any());
+        assertThat(candidates(200)).isEmpty();
     }
 
     private User createUser(final String name, final UserRole role) {
