@@ -169,6 +169,34 @@ class OrderListPaginationTest {
         assertThat(getPage(0, 10)).isEmpty();
     }
 
+    @Test
+    @DisplayName("픽업 완료 시각을 DB에 저장하고 이미지가 여러 장인 주문 목록에도 반환한다")
+    void returnsPersistedCompletedAt() {
+        addStoreImages();
+        Order order = createOrder(customer, OrderStatus.ACCEPTED, 1, now.plusDays(1), CREATED_AT);
+        LocalDateTime completedAt = LocalDateTime.of(2026, 12, 17, 5, 20, 35);
+        order.completed(completedAt);
+
+        List<OrderListDTO> page = getPage(0, 10);
+
+        assertThat(page).singleElement().satisfies(dto -> {
+            assertThat(dto.orderStatus()).isEqualTo(OrderStatus.COMPLETED);
+            assertThat(dto.completedAt()).isEqualTo(completedAt);
+        });
+    }
+
+    @Test
+    @DisplayName("기존 완료 주문과 미완료 주문의 완료 시각은 null로 반환한다")
+    void preservesNullCompletedAtForLegacyAndIncompleteOrders() {
+        createOrder(customer, OrderStatus.COMPLETED, 1, now.plusDays(1), CREATED_AT);
+        createOrder(customer, OrderStatus.PAID, 1, now.plusDays(1), CREATED_AT);
+
+        List<OrderListDTO> page = getPage(0, 10);
+
+        assertThat(page).hasSize(2);
+        assertThat(page).allSatisfy(dto -> assertThat(dto.completedAt()).isNull());
+    }
+
     private User createUser(final String name, final UserRole role) {
         User user = new UserSocialAccountDTO(name + "@test.com", name, name, "01012345678",
                 ProviderType.KAKAO, name, role).toUser();

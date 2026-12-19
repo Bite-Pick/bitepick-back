@@ -19,6 +19,7 @@ import com.magambell.server.order.domain.entity.Order;
 import com.magambell.server.order.domain.entity.OrderGoods;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.order.domain.enums.PickupNotificationStatus;
+import com.magambell.server.order.domain.enums.ReviewReminderStatus;
 import com.magambell.server.store.domain.enums.Approved;
 import com.magambell.server.user.domain.enums.UserRole;
 import com.magambell.server.user.domain.enums.UserStatus;
@@ -26,6 +27,7 @@ import com.magambell.server.user.domain.entity.QUser;
 import com.querydsl.core.BooleanBuilder;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.CaseBuilder;
+import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.core.types.dsl.NumberExpression;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -41,6 +43,63 @@ import org.springframework.data.domain.Pageable;
 public class OrderRepositoryImpl implements OrderRepositoryCustom {
 
     private final JPAQueryFactory queryFactory;
+
+    @Override
+    public List<Long> findReviewReminderOrderIds(final LocalDateTime startInclusive,
+                                                final LocalDateTime endExclusive, final int limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("limit must be positive");
+        }
+        return queryFactory.select(order.id)
+                .from(order)
+                .where(reviewReminderEligible(startInclusive, endExclusive))
+                .orderBy(order.completedAt.asc(), order.id.asc())
+                .limit(limit)
+                .fetch();
+    }
+
+    @Override
+    public List<Long> findReviewReminderOrderIdsAfter(final LocalDateTime startInclusive,
+                                                     final LocalDateTime endExclusive,
+                                                     final Long afterOrderId, final int limit) {
+        if (limit <= 0) {
+            throw new IllegalArgumentException("limit must be positive");
+        }
+        return queryFactory.select(order.id)
+                .from(order)
+                .where(reviewReminderEligible(startInclusive, endExclusive),
+                        afterOrderId == null ? null : order.id.gt(afterOrderId))
+                .orderBy(order.id.asc())
+                .limit(limit)
+                .fetch();
+    }
+
+    @Override
+    public long processReviewReminderIfEligible(final Long orderId, final LocalDateTime startInclusive,
+                                                final LocalDateTime endExclusive) {
+        return queryFactory.update(order)
+                .set(order.reviewReminderStatus, ReviewReminderStatus.PROCESSED)
+                .where(order.id.eq(orderId), reviewReminderEligible(startInclusive, endExclusive))
+                .execute();
+    }
+
+    private BooleanExpression reviewReminderEligible(final LocalDateTime startInclusive,
+                                                     final LocalDateTime endExclusive) {
+        return order.orderStatus.eq(OrderStatus.COMPLETED)
+                .and(order.reviewReminderStatus.eq(ReviewReminderStatus.NOT_PROCESSED))
+                .and(order.completedAt.goe(startInclusive))
+                .and(order.completedAt.lt(endExclusive))
+                .and(JPAExpressions.selectOne().from(user)
+                        .where(user.id.eq(order.user.id),
+                                user.userRole.eq(UserRole.CUSTOMER),
+                                user.userStatus.eq(UserStatus.ACTIVE))
+                        .exists())
+                // 리뷰 삭제 여부나 작성자에 관계없이 해당 주문의 작성 이력이 있으면 제외한다.
+                .and(JPAExpressions.selectOne().from(review)
+                        .innerJoin(review.orderGoods, orderGoods)
+                        .where(orderGoods.order.id.eq(order.id))
+                        .notExists());
+    }
 
     @Override
     public List<OrderListDTO> getOrderList(final Pageable pageable, final Long userId) {
@@ -103,6 +162,7 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                                                 order.id,
                                                 order.orderStatus,
                                                 order.createdAt,
+                                                order.completedAt,
                                                 order.memo,
                                                 store.id,
                                                 store.name,
@@ -138,7 +198,7 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
         dto.goodsList().forEach(item -> goodsById.putIfAbsent(item.orderGoodsId(), item));
 
         return new OrderListDTO(
-                dto.orderId(), dto.orderStatus(), dto.createdAt(), dto.memo(),
+                dto.orderId(), dto.orderStatus(), dto.createdAt(), dto.completedAt(), dto.memo(),
                 dto.storeId(), dto.storeName(), dto.imageUrls(), List.copyOf(goodsById.values()),
                 dto.reviewIds(), dto.payType(), dto.easyPayProvider(), dto.latitude(), dto.longitude(),
                 dto.pickupTime(), dto.address(), dto.discount(), dto.isReviewWritten()

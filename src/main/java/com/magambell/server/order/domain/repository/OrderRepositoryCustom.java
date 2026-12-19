@@ -12,6 +12,13 @@ import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 
 public interface OrderRepositoryCustom {
+    List<Long> findReviewReminderOrderIds(LocalDateTime startInclusive, LocalDateTime endExclusive, int limit);
+
+    List<Long> findReviewReminderOrderIdsAfter(LocalDateTime startInclusive, LocalDateTime endExclusive,
+                                              Long afterOrderId, int limit);
+
+    long processReviewReminderIfEligible(Long orderId, LocalDateTime startInclusive, LocalDateTime endExclusive);
+
     List<OrderListDTO> getOrderList(Pageable pageable, Long userId);
 
     Optional<OrderDetailDTO> getOrderDetail(Long orderId, Long userId);

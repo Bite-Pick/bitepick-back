@@ -43,6 +43,7 @@ import com.magambell.server.user.app.port.out.UserQueryPort;
 import com.magambell.server.user.domain.entity.User;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
@@ -243,7 +244,7 @@ public class OrderService implements OrderUseCase {
         Order order = orderQueryPort.findOwnerWithAllById(orderId);
 
         validateCompletedOrder(user, order);
-        order.completed();
+        order.completed(LocalDateTime.now(ZoneOffset.UTC));
     }
 
     @Transactional

@@ -11,6 +11,13 @@ import java.util.List;
 import org.springframework.data.domain.Pageable;
 
 public interface OrderQueryPort {
+    /** UTC 완료 시각 구간 [startInclusive, endExclusive)의 대상 ID를 완료 시각, ID 순으로 조회한다. */
+    List<Long> findReviewReminderOrderIds(LocalDateTime startInclusive, LocalDateTime endExclusive, int limit);
+
+    /** 배치용 ID 오름차순 조회. afterOrderId가 null이면 첫 묶음이며, 이후에는 해당 ID를 제외한다. */
+    List<Long> findReviewReminderOrderIdsAfter(LocalDateTime startInclusive, LocalDateTime endExclusive,
+                                              Long afterOrderId, int limit);
+
     Order findById(Long orderId);
 
     List<OrderListDTO> getOrderList(Pageable pageable, Long userId);

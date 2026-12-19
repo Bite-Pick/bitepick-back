@@ -396,7 +396,7 @@ class UserServiceTest {
         CreateOrderDTO createOrderDTO = new CreateOrderDTO(user, goods, i, 9000, LocalDateTime.of(2025, 6, 30, 17, 30),
                 "test");
         Order createOrder = createOrderDTO.toOrder();
-        createOrder.completed();
+        createOrder.completed(LocalDateTime.now(java.time.ZoneOffset.UTC));
         return createOrder;
     }
 }

@@ -218,7 +218,7 @@ class PaymentSalesSummaryRepositoryTest {
             order.accepted();
         } else if (finalStatus == OrderStatus.COMPLETED) {
             order.accepted();
-            order.completed();
+            order.completed(LocalDateTime.now(java.time.ZoneOffset.UTC));
         }
         return paymentRepository.save(payment);
     }

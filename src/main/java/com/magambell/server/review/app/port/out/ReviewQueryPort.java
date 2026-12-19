@@ -18,6 +18,9 @@ import java.util.List;
 import org.springframework.data.domain.Pageable;
 
 public interface ReviewQueryPort {
+    // 삭제된 리뷰를 포함해 주문 전체의 작성 이력을 확인한다.
+    boolean existsReviewHistoryByOrderId(Long orderId);
+
     boolean existsOrderAndReview(OrderGoods orderGoods, User user);
 
     List<ReviewListDTO> getReviewList(ReviewListServiceRequest request, Pageable pageable);

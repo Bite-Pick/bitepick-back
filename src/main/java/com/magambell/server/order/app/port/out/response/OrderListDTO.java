@@ -9,6 +9,7 @@ public record OrderListDTO(
         Long orderId,
         OrderStatus orderStatus,
         LocalDateTime createdAt,
+        LocalDateTime completedAt,
         String memo,
         Long storeId,
         String storeName,
