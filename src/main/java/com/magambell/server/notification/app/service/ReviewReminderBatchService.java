@@ -20,11 +20,20 @@ public class ReviewReminderBatchService implements ReviewReminderBatchUseCase {
     private final OrderQueryPort orderQueryPort;
     private final NotificationUseCase notificationUseCase;
 
+    // 인스턴스 메모리에만 보관한다. 서버 재시작 후 첫 실행은 직전 1분부터 시작한다.
+    private LocalDateTime lastAttemptedEndExclusive;
+
     // 배치 전체를 트랜잭션으로 묶지 않는다. 주문별 발송은 별도 빈의 트랜잭션을 통해 실행한다.
     @Override
-    public void notifyReviewReminders(final LocalDateTime runAt) {
+    public synchronized void notifyReviewReminders(final LocalDateTime runAt) {
         LocalDateTime endExclusive = runAt.truncatedTo(ChronoUnit.MINUTES).minusHours(1);
-        LocalDateTime startInclusive = endExclusive.minusMinutes(1);
+        if (lastAttemptedEndExclusive != null && !endExclusive.isAfter(lastAttemptedEndExclusive)) {
+            return;
+        }
+        LocalDateTime startInclusive = lastAttemptedEndExclusive == null
+                ? endExclusive.minusMinutes(1) : lastAttemptedEndExclusive;
+        // 성공 여부와 관계없이 이번에 시도할 구간을 먼저 기록해 조회·발송 실패를 재시도하지 않는다.
+        lastAttemptedEndExclusive = endExclusive;
         Long afterOrderId = null;
 
         while (true) {

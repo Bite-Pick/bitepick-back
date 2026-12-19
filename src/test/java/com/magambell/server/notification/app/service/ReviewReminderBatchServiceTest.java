@@ -110,13 +110,73 @@ class ReviewReminderBatchServiceTest {
     }
 
     @Test
-    @DisplayName("서버가 실행을 놓친 뒤 호출되어도 현재 구간만 조회하고 중간 구간은 보충하지 않는다")
-    void doesNotCatchUpMissedRuns() {
+    @DisplayName("실행이 지연되면 이전 시도 구간의 끝부터 현재 종료 시각까지 이어서 처리한다")
+    void catchesUpDelayedRuns() {
         service.notifyReviewReminders(RUN_AT);
-        service.notifyReviewReminders(RUN_AT.plusHours(2));
+        when(orderQueryPort.findReviewReminderOrderIdsAfter(END, END.plusMinutes(2), null, 100))
+                .thenReturn(List.of(3L));
+
+        service.notifyReviewReminders(RUN_AT.plusMinutes(2));
+
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(START, END, null, 100);
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(END, END.plusMinutes(2), null, 100);
+        verify(notificationUseCase).notifyReviewReminder(3L, END, END.plusMinutes(2));
+        verifyNoMoreInteractions(orderQueryPort);
+    }
+
+    @Test
+    @DisplayName("재시작한 새 인스턴스는 이전 기록 없이 현재 직전 1분만 처리한다")
+    void resetsWindowAfterRestart() {
+        service.notifyReviewReminders(RUN_AT);
+        ReviewReminderBatchService restarted = new ReviewReminderBatchService(orderQueryPort, notificationUseCase);
+
+        restarted.notifyReviewReminders(RUN_AT.plusHours(2));
 
         verify(orderQueryPort).findReviewReminderOrderIdsAfter(START, END, null, 100);
         verify(orderQueryPort).findReviewReminderOrderIdsAfter(START.plusHours(2), END.plusHours(2), null, 100);
+        verifyNoMoreInteractions(orderQueryPort);
+    }
+
+    @Test
+    @DisplayName("같은 분의 재호출이나 과거 시각의 호출은 구간을 되돌리거나 재시도하지 않는다")
+    void ignoresDuplicateOrEarlierRuns() {
+        service.notifyReviewReminders(RUN_AT);
+        service.notifyReviewReminders(RUN_AT.plusSeconds(1));
+        service.notifyReviewReminders(RUN_AT.minusMinutes(1));
+        service.notifyReviewReminders(RUN_AT.plusMinutes(1));
+
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(START, END, null, 100);
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(END, END.plusMinutes(1), null, 100);
+        verifyNoMoreInteractions(orderQueryPort);
+    }
+
+    @Test
+    @DisplayName("조회 실패한 구간은 다음 실행에서 재시도하지 않고 종료 시각 이후부터 처리한다")
+    void advancesWindowEvenWhenQueryFails() {
+        when(orderQueryPort.findReviewReminderOrderIdsAfter(START, END, null, 100))
+                .thenThrow(new IllegalStateException("DB unavailable"));
+
+        assertThatThrownBy(() -> service.notifyReviewReminders(RUN_AT)).isInstanceOf(IllegalStateException.class);
+        service.notifyReviewReminders(RUN_AT.plusMinutes(2));
+
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(START, END, null, 100);
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(END, END.plusMinutes(2), null, 100);
+        verifyNoMoreInteractions(orderQueryPort);
+    }
+
+    @Test
+    @DisplayName("자정을 넘겨 지연되어도 이전 구간 끝부터 연속 조회한다")
+    void catchesUpAcrossMidnight() {
+        LocalDateTime beforeMidnight = LocalDateTime.of(2026, 12, 19, 23, 59);
+        service.notifyReviewReminders(beforeMidnight);
+        service.notifyReviewReminders(beforeMidnight.plusMinutes(3));
+
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(
+                LocalDateTime.of(2026, 12, 19, 22, 58),
+                LocalDateTime.of(2026, 12, 19, 22, 59), null, 100);
+        verify(orderQueryPort).findReviewReminderOrderIdsAfter(
+                LocalDateTime.of(2026, 12, 19, 22, 59),
+                LocalDateTime.of(2026, 12, 19, 23, 2), null, 100);
         verifyNoMoreInteractions(orderQueryPort);
     }
 
