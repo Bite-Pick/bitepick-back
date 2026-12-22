@@ -1,7 +1,12 @@
 package com.magambell.server.order.app.port.out.response;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonGetter;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 
@@ -25,6 +30,8 @@ public record OrderListDTO(
         Integer discount,
         Boolean isReviewWritten
 ) {
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
     public OrderListDTO {
         imageUrls = imageUrls == null ? Set.of() : imageUrls;
         goodsList = goodsList == null ? List.of() : goodsList;
@@ -39,6 +46,14 @@ public record OrderListDTO(
         public String getOrderGoodsId() {
             return String.valueOf(orderGoodsId);
         }
+    }
+
+    // 내부 값은 UTC로 유지하고 손님 주문 목록 JSON 응답에서만 한국 시간으로 표현한다.
+    @JsonGetter("completedAt")
+    @JsonFormat(shape = JsonFormat.Shape.STRING)
+    public OffsetDateTime getCompletedAt() {
+        return completedAt == null ? null
+                : completedAt.atOffset(ZoneOffset.UTC).atZoneSameInstant(SEOUL).toOffsetDateTime();
     }
 
     public String getOrderId() {
