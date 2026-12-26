@@ -11,6 +11,8 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -136,5 +138,33 @@ public class CouponPolicyTerms {
 
     private static InvalidRequestException invalidPolicy() {
         return new InvalidRequestException(ErrorCode.INVALID_COUPON_POLICY);
+    }
+
+    /** 발급 기간은 UTC 기준 [시작, 종료)이며, 경계가 없으면 해당 방향으로 제한하지 않는다. */
+    public void validateIssuanceTime(LocalDateTime issuedAt) {
+        if (issuedAt == null) {
+            throw new InvalidRequestException(ErrorCode.INVALID_MEMBER_COUPON);
+        }
+        if ((issuanceStartsAt != null && issuedAt.isBefore(issuanceStartsAt))
+                || (issuanceEndsAt != null && !issuedAt.isBefore(issuanceEndsAt))) {
+            throw new InvalidRequestException(ErrorCode.COUPON_OUTSIDE_ISSUANCE_PERIOD);
+        }
+    }
+
+    /** 발급일 미포함 N일 후의 한국 날짜 끝까지 유효하다. 반환값은 UTC 미포함 상한이다. */
+    public LocalDateTime calculateExpiresAt(LocalDateTime issuedAt) {
+        if (issuedAt == null) {
+            throw new InvalidRequestException(ErrorCode.INVALID_MEMBER_COUPON);
+        }
+        ZoneId korea = ZoneId.of("Asia/Seoul");
+        LocalDate expiryDate = validityType == CouponValidityType.FIXED_DATE
+                ? fixedExpiryDate
+                : issuedAt.atOffset(ZoneOffset.UTC).atZoneSameInstant(korea).toLocalDate().plusDays(validityDays);
+        LocalDateTime expiresAt = expiryDate.plusDays(1).atStartOfDay(korea)
+                .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+        if (!issuedAt.isBefore(expiresAt)) {
+            throw new InvalidRequestException(ErrorCode.COUPON_ALREADY_EXPIRED);
+        }
+        return expiresAt;
     }
 }
