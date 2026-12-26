@@ -2,6 +2,10 @@ app:
   version-check:
     enabled: false
 
+coupon:
+  expiration:
+    enabled: false
+
 spring:
   profiles:
     active: test

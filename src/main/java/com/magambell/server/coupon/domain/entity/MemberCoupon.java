@@ -135,4 +135,18 @@ public class MemberCoupon extends BaseTimeEntity {
     public boolean isExpiredAt(LocalDateTime now) {
         return !now.isBefore(expiresAt);
     }
+
+    public MemberCouponStatus effectiveStatusAt(LocalDateTime now) {
+        return status == MemberCouponStatus.AVAILABLE && isExpiredAt(now) ? MemberCouponStatus.EXPIRED : status;
+    }
+
+    /** 예약·사용 중인 쿠폰은 만료 배치에서 변경하지 않는다. 예약 해제/복구 시 별도 판단한다. */
+    public boolean expireIfNecessary(LocalDateTime now) {
+        if (status != MemberCouponStatus.AVAILABLE || !isExpiredAt(now)) {
+            return false;
+        }
+        status = MemberCouponStatus.EXPIRED;
+        histories.add(CouponHistory.expired(this, now));
+        return true;
+    }
 }

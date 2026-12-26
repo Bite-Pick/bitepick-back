@@ -16,4 +16,10 @@ public class MemberCouponCommandAdapter implements MemberCouponCommandPort {
     public MemberCoupon save(MemberCoupon coupon) {
         return memberCouponRepository.saveAndFlush(coupon);
     }
+
+    @Override
+    public void flushChanges() {
+        // 불변 이력을 merge하지 않고, 관리 중인 쿠폰의 dirty checking 및 PERSIST 전파를 사용한다.
+        memberCouponRepository.flush();
+    }
 }

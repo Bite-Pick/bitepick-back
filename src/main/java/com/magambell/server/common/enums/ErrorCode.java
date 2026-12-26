@@ -45,6 +45,8 @@ public enum ErrorCode {
     COUPON_ALREADY_EXPIRED("사용 기한이 지난 쿠폰은 발급할 수 없습니다."),
     COUPON_ALREADY_ISSUED("이미 발급받은 쿠폰입니다."),
     COUPON_ISSUE_REQUEST_CONFLICT("동일한 지급 요청으로 다른 쿠폰 정책을 사용할 수 없습니다."),
+    INVALID_COUPON_QUERY("쿠폰 조회 조건이 올바르지 않습니다."),
+    COUPON_CUSTOMER_NO_ACCESS("쿠폰은 고객 회원만 조회할 수 있습니다."),
     INVALID_CARD_NAME("카드를 선택해 주세요."),
     INVALID_EASY_PAY_PROVIDER("간편 결제 수단을 선택해 주세요."),
     INVALID_GOODS_OWNER("잘못된 접근입니다."),

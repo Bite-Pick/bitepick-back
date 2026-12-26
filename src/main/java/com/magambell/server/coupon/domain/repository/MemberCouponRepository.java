@@ -7,7 +7,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
-public interface MemberCouponRepository extends JpaRepository<MemberCoupon, Long> {
+public interface MemberCouponRepository extends JpaRepository<MemberCoupon, Long>, MemberCouponRepositoryCustom {
 
     // 회원 잠금 획득 후 현재 읽기를 사용해 상위 트랜잭션의 과거 스냅샷에도 영향받지 않는다.
     @Lock(LockModeType.PESSIMISTIC_READ)
