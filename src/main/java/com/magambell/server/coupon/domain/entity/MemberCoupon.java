@@ -6,6 +6,7 @@ import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.domain.enums.CouponIssuanceMode;
 import com.magambell.server.coupon.domain.enums.CouponIssueSource;
 import com.magambell.server.coupon.domain.enums.MemberCouponStatus;
+import com.magambell.server.coupon.domain.value.CouponDiscountResult;
 import com.magambell.server.user.domain.entity.User;
 import com.magambell.server.user.domain.enums.UserRole;
 import com.magambell.server.user.domain.enums.UserStatus;
@@ -148,5 +149,12 @@ public class MemberCoupon extends BaseTimeEntity {
         status = MemberCouponStatus.EXPIRED;
         histories.add(CouponHistory.expired(this, now));
         return true;
+    }
+
+    public CouponDiscountResult quoteForOrder(int orderAmount, LocalDateTime now) {
+        if (status != MemberCouponStatus.AVAILABLE || isExpiredAt(now)) {
+            throw new InvalidRequestException(ErrorCode.COUPON_NOT_AVAILABLE);
+        }
+        return policyVersion.getTerms().calculateDiscount(orderAmount);
     }
 }

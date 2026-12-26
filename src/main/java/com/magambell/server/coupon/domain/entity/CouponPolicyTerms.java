@@ -5,6 +5,8 @@ import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.domain.enums.CouponCostBearer;
 import com.magambell.server.coupon.domain.enums.CouponDiscountType;
 import com.magambell.server.coupon.domain.enums.CouponValidityType;
+import com.magambell.server.coupon.domain.value.CouponDiscountResult;
+import com.magambell.server.coupon.domain.value.CouponOrderAmount;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.EnumType;
@@ -166,5 +168,37 @@ public class CouponPolicyTerms {
             throw new InvalidRequestException(ErrorCode.COUPON_ALREADY_EXPIRED);
         }
         return expiresAt;
+    }
+
+    public boolean isApplicableTo(int orderAmount) {
+        if (orderAmount <= 0 || orderAmount < minimumOrderAmount) {
+            return false;
+        }
+        int discountAmount = discountAmountFor(orderAmount);
+        return discountAmount > 0 && discountAmount < orderAmount;
+    }
+
+    /** 정률 할인은 반올림, 매장 분담액은 버림 후 잔여액을 플랫폼에 배분한다. 전액 할인은 허용하지 않는다. */
+    public CouponDiscountResult calculateDiscount(int orderAmount) {
+        new CouponOrderAmount(orderAmount);
+        if (orderAmount < minimumOrderAmount) {
+            throw new InvalidRequestException(ErrorCode.COUPON_MINIMUM_ORDER_AMOUNT_NOT_MET);
+        }
+        int discountAmount = discountAmountFor(orderAmount);
+        if (discountAmount == 0 || discountAmount >= orderAmount) {
+            throw new InvalidRequestException(ErrorCode.COUPON_NOT_APPLICABLE);
+        }
+        int storeAmount = (int) ((long) discountAmount * storeSharePercent / 100);
+        return new CouponDiscountResult(orderAmount, discountAmount, orderAmount - discountAmount,
+                discountAmount - storeAmount, storeAmount);
+    }
+
+    private int discountAmountFor(int orderAmount) {
+        long discountAmount = discountType == CouponDiscountType.FIXED_AMOUNT
+                ? discountValue : ((long) orderAmount * discountValue + 50) / 100;
+        if (discountType == CouponDiscountType.PERCENTAGE) {
+            discountAmount = Math.min(discountAmount, maximumDiscountAmount);
+        }
+        return (int) discountAmount;
     }
 }
