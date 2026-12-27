@@ -5,13 +5,13 @@ import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.app.port.in.CouponPolicyUseCase;
 import com.magambell.server.coupon.app.port.in.CouponRewardUseCase;
 import com.magambell.server.coupon.app.port.in.dto.CouponPolicyDTO;
-import com.magambell.server.coupon.app.port.in.dto.IssuedCouponDTO;
 import com.magambell.server.coupon.app.port.in.dto.RewardCouponDTO;
 import com.magambell.server.coupon.app.port.in.request.IssueRewardCouponServiceRequest;
 import com.magambell.server.coupon.app.port.out.CouponOrderQueryPort;
 import com.magambell.server.coupon.app.port.out.CouponPolicyQueryPort;
 import com.magambell.server.coupon.app.port.out.MemberCouponCommandPort;
 import com.magambell.server.coupon.app.port.out.MemberCouponQueryPort;
+import com.magambell.server.coupon.app.port.out.response.MemberCouponDTO;
 import com.magambell.server.coupon.domain.entity.CouponPolicy;
 import com.magambell.server.coupon.domain.entity.CouponPolicyVersion;
 import com.magambell.server.coupon.domain.entity.MemberCoupon;
@@ -82,8 +82,8 @@ public class CouponRewardService implements CouponRewardUseCase {
     }
 
     @Override
-    public IssuedCouponDTO getIssuedReward(Long userId, Long memberCouponId) {
-        return IssuedCouponDTO.from(couponOrderQueryPort.findOwnedCoupon(userId, memberCouponId));
+    public MemberCouponDTO getRewardCoupon(Long userId, Long memberCouponId) {
+        return MemberCouponDTO.from(couponOrderQueryPort.findOwnedCoupon(userId, memberCouponId), now());
     }
 
     private List<RewardCouponDTO> issueAll(List<IssueRewardCouponServiceRequest> requests, boolean promised) {
@@ -116,7 +116,7 @@ public class CouponRewardService implements CouponRewardUseCase {
             if (!coupon.getPolicy().getId().equals(request.policyId())) {
                 throw new InvalidRequestException(ErrorCode.COUPON_ISSUE_REQUEST_CONFLICT);
             }
-            return new RewardCouponDTO(RewardCouponOutcome.ALREADY_ISSUED, IssuedCouponDTO.from(coupon));
+            return new RewardCouponDTO(RewardCouponOutcome.ALREADY_ISSUED, MemberCouponDTO.from(coupon, now));
         }
         CouponPolicy policy = version.getPolicy();
         validateRepeatable(policy.getIssuanceMode());
@@ -139,7 +139,8 @@ public class CouponRewardService implements CouponRewardUseCase {
         }
         MemberCoupon coupon = MemberCoupon.create(user, version, request.issueSource(), request.issueRequestKey(),
                 now, version.getTerms().calculateExpiresAt(now));
-        return new RewardCouponDTO(RewardCouponOutcome.ISSUED, IssuedCouponDTO.from(memberCouponCommandPort.save(coupon)));
+        return new RewardCouponDTO(RewardCouponOutcome.ISSUED,
+                MemberCouponDTO.from(memberCouponCommandPort.save(coupon), now));
     }
 
     private void validateRepeatable(CouponIssuanceMode issuanceMode) {

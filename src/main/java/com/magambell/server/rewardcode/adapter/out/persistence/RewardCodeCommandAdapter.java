@@ -16,4 +16,9 @@ public class RewardCodeCommandAdapter implements RewardCodeCommandPort {
     public RewardCode save(RewardCode rewardCode) {
         return rewardCodeRepository.saveAndFlush(rewardCode);
     }
+
+    @Override
+    public boolean tryIncreaseIssuedCount(Long rewardCodeId) {
+        return rewardCodeRepository.increaseIssuedCountWithinLimit(rewardCodeId) == 1;
+    }
 }

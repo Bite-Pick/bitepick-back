@@ -102,6 +102,11 @@ public class RewardCode extends BaseTimeEntity {
         active = true;
     }
 
+    /** 잠금 없이 소진 여부를 미리 확인한다. 실제 한도는 발급 수량의 조건부 갱신이 보장한다. */
+    public boolean isIssuanceLimitReached() {
+        return issuanceLimit != null && issuedCount >= issuanceLimit;
+    }
+
     public void validateRegistrable(LocalDateTime now) {
         if (!active) {
             throw new InvalidRequestException(ErrorCode.REWARD_CODE_INACTIVE);

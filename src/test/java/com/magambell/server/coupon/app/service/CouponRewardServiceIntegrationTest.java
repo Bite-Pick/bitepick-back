@@ -81,7 +81,7 @@ class CouponRewardServiceIntegrationTest {
         assertThat(second.getFirst().coupon().memberCouponId()).isNotEqualTo(first.getFirst().coupon().memberCouponId());
         assertThat(retried.getFirst().outcome()).isEqualTo(RewardCouponOutcome.ALREADY_ISSUED);
         assertThat(retried.getFirst().coupon()).isEqualTo(first.getFirst().coupon());
-        assertThat(rewardUseCase.getIssuedReward(inviter.getId(), first.getFirst().coupon().memberCouponId()))
+        assertThat(rewardUseCase.getRewardCoupon(inviter.getId(), first.getFirst().coupon().memberCouponId()))
                 .isEqualTo(first.getFirst().coupon());
         assertThat(memberCouponRepository.count()).isEqualTo(3);
     }
@@ -124,7 +124,7 @@ class CouponRewardServiceIntegrationTest {
         var result = rewardUseCase.issuePromisedRewards(List.of(request(friend, promised, "key"))).getFirst();
 
         assertThat(result.outcome()).isEqualTo(RewardCouponOutcome.ISSUED);
-        assertThat(result.coupon().policyVersionId()).isEqualTo(promised.policyVersionId());
+        assertThat(result.coupon().discountValue()).isEqualTo(promised.terms().getDiscountValue());
         assertThat(result.coupon().expiresAt()).isEqualTo(EXPIRES_AT);
     }
 

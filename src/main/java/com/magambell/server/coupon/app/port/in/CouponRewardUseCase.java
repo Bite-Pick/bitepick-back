@@ -1,9 +1,9 @@
 package com.magambell.server.coupon.app.port.in;
 
 import com.magambell.server.coupon.app.port.in.dto.CouponPolicyDTO;
-import com.magambell.server.coupon.app.port.in.dto.IssuedCouponDTO;
 import com.magambell.server.coupon.app.port.in.dto.RewardCouponDTO;
 import com.magambell.server.coupon.app.port.in.request.IssueRewardCouponServiceRequest;
+import com.magambell.server.coupon.app.port.out.response.MemberCouponDTO;
 import java.util.List;
 
 /** 추천·프로모션 보상으로 쿠폰을 지급한다. 지급 사유마다 추가 발급하므로 REPEATABLE 정책만 사용할 수 있다. */
@@ -21,5 +21,5 @@ public interface CouponRewardUseCase {
      */
     List<RewardCouponDTO> issuePromisedRewards(List<IssueRewardCouponServiceRequest> requests);
 
-    IssuedCouponDTO getIssuedReward(Long userId, Long memberCouponId);
+    MemberCouponDTO getRewardCoupon(Long userId, Long memberCouponId);
 }

@@ -13,4 +13,9 @@ public final class RewardIssueKey {
     public static String referral(RewardStage stage, RewardRecipientRole role, Long inviteeId) {
         return stage.name() + ":" + role.name() + ":" + inviteeId;
     }
+
+    /** 발급 요청은 회원별로 구분되므로 코드 ID만으로 한 회원의 등록 건을 식별한다. */
+    public static String promotion(Long rewardCodeId) {
+        return "CODE:" + rewardCodeId;
+    }
 }

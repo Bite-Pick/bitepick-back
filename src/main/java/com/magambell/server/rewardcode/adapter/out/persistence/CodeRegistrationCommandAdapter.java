@@ -33,4 +33,10 @@ public class CodeRegistrationCommandAdapter implements CodeRegistrationCommandPo
             throw new DuplicateException(ErrorCode.REFERRAL_ALREADY_EXISTS);
         }
     }
+
+    @Override
+    public void savePromotion(CodeRegistration registration, RewardGrant grant) {
+        registrationRepository.save(registration);
+        grantRepository.saveAndFlush(grant);
+    }
 }
