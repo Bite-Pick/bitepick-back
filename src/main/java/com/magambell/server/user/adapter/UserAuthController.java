@@ -29,7 +29,7 @@ public class UserAuthController {
 
     private final UserUseCase userUseCase;
 
-    @Operation(summary = "일반 회원가입")
+    @Operation(summary = "일반 회원가입", description = "고객이면 개인 추천코드를 자동 발급합니다. referralCode를 입력하면 가입과 함께 등록하고 1차 보상을 지급하며, 등록할 수 없는 코드이면 가입하지 않습니다.")
     @ApiResponse(responseCode = "200", content = {@Content(schema = @Schema(implementation = BaseResponse.class))})
     @PostMapping("/register")
     public Response<BaseResponse> register(@RequestBody @Validated final UserRegisterRequest request) {
