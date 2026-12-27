@@ -44,6 +44,7 @@ public enum ErrorCode {
     COUPON_OUTSIDE_ISSUANCE_PERIOD("쿠폰 발급 가능 기간이 아닙니다."),
     COUPON_ALREADY_EXPIRED("사용 기한이 지난 쿠폰은 발급할 수 없습니다."),
     COUPON_ALREADY_ISSUED("이미 발급받은 쿠폰입니다."),
+    REWARD_COUPON_POLICY_NOT_REPEATABLE("보상에는 반복 발급이 가능한 쿠폰 정책만 사용할 수 있습니다."),
     COUPON_ISSUE_REQUEST_CONFLICT("동일한 지급 요청으로 다른 쿠폰 정책을 사용할 수 없습니다."),
     INVALID_COUPON_QUERY("쿠폰 조회 조건이 올바르지 않습니다."),
     COUPON_CUSTOMER_NO_ACCESS("쿠폰은 고객 회원만 조회할 수 있습니다."),
