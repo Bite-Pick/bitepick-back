@@ -1,6 +1,11 @@
 package com.magambell.server.payment.app.service;
 
 import com.magambell.server.goods.domain.entity.Goods;
+import com.magambell.server.coupon.app.port.in.CouponPaymentUseCase;
+import com.magambell.server.common.enums.ErrorCode;
+import com.magambell.server.common.exception.InvalidRequestException;
+import com.magambell.server.order.domain.enums.OrderStatus;
+import com.magambell.server.payment.domain.enums.PaymentStatus;
 import com.magambell.server.notification.app.port.in.NotificationUseCase;
 import com.magambell.server.order.domain.entity.OrderGoods;
 import com.magambell.server.payment.app.port.in.PaymentCompleteUseCase;
@@ -25,6 +30,7 @@ public class PaymentCompleteService implements PaymentCompleteUseCase {
 
     private final PaymentQueryPort paymentQueryPort;
     private final NotificationUseCase notificationUseCase;
+    private final CouponPaymentUseCase couponPaymentUseCase;
 
     @Override
     public void completePayment(final String merchantUid) {
@@ -41,6 +47,10 @@ public class PaymentCompleteService implements PaymentCompleteUseCase {
             return;
         }
 
+        if (payment.getPaymentStatus() != PaymentStatus.READY || payment.getOrder().getOrderStatus() != OrderStatus.PENDING) {
+            throw new InvalidRequestException(ErrorCode.PAYMENT_ALREADY_PROCESSED);
+        }
+        couponPaymentUseCase.confirmPayment(payment.getOrder());
         // 3. 재고 차감 처리
         log.info("재고 차감 시작 - orderId: {}", payment.getOrder().getId());
         for (OrderGoods orderGoods : payment.getOrder().getOrderGoodsList()) {
@@ -53,12 +63,11 @@ public class PaymentCompleteService implements PaymentCompleteUseCase {
 
         // 4. Order 상태를 PAID로 변경 및 테스트용 transactionId 설정
         log.info("주문 상태 PAID로 변경 - orderId: {}", payment.getOrder().getId());
-        payment.getOrder().paid();
+        payment.completeTestPayment();
         
         // 테스트 환경용 transactionId 설정 (실제 PortOne API 호출 없이)
         // test_ prefix를 사용하여 테스트 결제임을 명시
         String testTransactionId = "test_" + merchantUid;
-        payment.setTestTransactionId(testTransactionId);
         log.info("테스트 transactionId 설정 완료: {}", testTransactionId);
         
         // 5. 사장님에게 알림 발송

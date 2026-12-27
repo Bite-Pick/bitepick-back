@@ -21,6 +21,17 @@ import com.magambell.server.coupon.adapter.out.persistence.CouponReservationQuer
 import com.magambell.server.coupon.adapter.out.persistence.MemberCouponCommandAdapter;
 import com.magambell.server.coupon.app.port.in.CouponReservationUseCase;
 import com.magambell.server.coupon.app.service.CouponReservationService;
+import com.magambell.server.coupon.app.service.CouponPaymentService;
+import com.magambell.server.payment.app.service.PaymentService;
+import com.magambell.server.payment.app.service.PaymentCompleteService;
+import com.magambell.server.payment.adapter.out.persistence.PaymentQueryAdapter;
+import com.magambell.server.payment.app.port.in.PaymentUseCase;
+import com.magambell.server.payment.app.port.in.PaymentCompleteUseCase;
+import com.magambell.server.payment.app.port.in.request.PaymentRedirectPaidServiceRequest;
+import com.magambell.server.payment.app.port.in.request.PortOneWebhookServiceRequest;
+import com.magambell.server.payment.infra.PortOnePaymentResponse;
+import java.time.OffsetDateTime;
+import static org.mockito.Mockito.doThrow;
 import com.magambell.server.coupon.domain.entity.CouponPolicy;
 import com.magambell.server.coupon.domain.entity.MemberCoupon;
 import com.magambell.server.coupon.domain.enums.CouponCostBearer;
@@ -88,19 +99,21 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ActiveProfiles("test")
 @Import({QuerydslConfig.class, JpaAuditingConfig.class, OrderService.class, OrderCommandAdapter.class,
         PaymentCommandAdapter.class, CouponReservationService.class, CouponReservationQueryAdapter.class,
-        MemberCouponCommandAdapter.class, GoodsQueryAdapter.class, UserQueryAdapter.class})
+        MemberCouponCommandAdapter.class, GoodsQueryAdapter.class, UserQueryAdapter.class,
+        PaymentService.class, PaymentCompleteService.class, PaymentQueryAdapter.class, CouponPaymentService.class})
 class OrderCouponCreationIntegrationTest {
 
     @Autowired private EntityManager entityManager;
     @Autowired private OrderUseCase orderUseCase;
     @Autowired private CouponReservationUseCase couponReservationUseCase;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private PaymentUseCase paymentUseCase;
+    @Autowired private PaymentCompleteUseCase paymentCompleteUseCase;
     @SpyBean private PaymentCommandAdapter paymentCommandAdapter;
     @MockBean private OrderQueryPort orderQueryPort;
     @MockBean private StockCommandPort stockCommandPort;
     @MockBean private StockQueryPort stockQueryPort;
     @MockBean private StockUseCase stockUseCase;
-    @MockBean private PaymentQueryPort paymentQueryPort;
     @MockBean private StoreQueryPort storeQueryPort;
     @MockBean private PortOnePort portOnePort;
     @MockBean private NotificationUseCase notificationUseCase;
@@ -367,6 +380,177 @@ class OrderCouponCreationIntegrationTest {
     void requiresCallerTransaction() {
         assertThatThrownBy(() -> couponReservationUseCase.reserveCoupon(coupon.getId(), null))
                 .isInstanceOf(IllegalTransactionStateException.class);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = com.magambell.server.payment.domain.enums.PaymentCompletionType.class, names = {"REDIRECT", "WEBHOOK"})
+    @DisplayName("성공 경로가 교차·중복 도착해도 쿠폰 사용과 재고 차감은 한 번만 반영한다")
+    void confirmsPaymentOnce(com.magambell.server.payment.domain.enums.PaymentCompletionType first) {
+        var created = create(coupon.getId());
+        respond(created, PaymentStatus.PAID, created.totalAmount());
+        if (first == com.magambell.server.payment.domain.enums.PaymentCompletionType.REDIRECT) {
+            paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(created.merchantUid()));
+        } else {
+            paymentUseCase.webhook(event(created, PaymentStatus.PAID));
+        }
+        paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(created.merchantUid()));
+        paymentUseCase.webhook(event(created, PaymentStatus.PAID));
+        assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.USED);
+        assertThat(goods.getStockQuantity()).isEqualTo(98);
+        assertThat(coupon.getHistories()).filteredOn(h -> h.getHistoryType() == CouponHistoryType.USED).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("중복 실패는 한 번만 해제하고 재사용된 쿠폰의 새 예약을 건드리지 않는다")
+    void releasesFailureOnceAndProtectsNewReservation() {
+        var first = create(coupon.getId());
+        respond(first, PaymentStatus.FAILED, first.totalAmount());
+        paymentUseCase.webhook(event(first, PaymentStatus.FAILED));
+        assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.AVAILABLE);
+        assertThat(coupon.getReservedOrderId()).isNull();
+        var second = create(coupon.getId());
+        Long newOrderId = coupon.getReservedOrderId();
+        paymentUseCase.webhook(event(first, PaymentStatus.FAILED));
+        assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.RESERVED);
+        assertThat(coupon.getReservedOrderId()).isEqualTo(newOrderId);
+        assertThat(coupon.getHistories()).filteredOn(h -> h.getHistoryType() == CouponHistoryType.RESERVATION_RELEASED).hasSize(1);
+        respond(first, PaymentStatus.PAID, first.totalAmount());
+        assertThatThrownBy(() -> paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(first.merchantUid())))
+                .isInstanceOf(InvalidRequestException.class);
+        assertThat(coupon.getReservedOrderId()).isEqualTo(newOrderId);
+    }
+
+    @Test
+    @DisplayName("실패 시 이미 만료됐다면 만료 상태로 해제하고 원래 기한을 유지한다")
+    void releasesExpiredReservationAsExpired() {
+        var created = create(coupon.getId());
+        when(clock.instant()).thenReturn(EXPIRES_AT.toInstant(ZoneOffset.UTC));
+        respond(created, PaymentStatus.FAILED, created.totalAmount());
+        paymentUseCase.webhook(event(created, PaymentStatus.FAILED));
+        assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.EXPIRED);
+        assertThat(coupon.getExpiresAt()).isEqualTo(EXPIRES_AT);
+        assertThat(coupon.getReservedOrderId()).isNull();
+        assertThat(goods.getStockQuantity()).isEqualTo(100);
+    }
+
+    @Test
+    @DisplayName("유효하게 예약된 쿠폰은 기한 이후 도착한 성공 결과에서도 사용을 확정한다")
+    void confirmsHeldReservationAfterExpiry() {
+        var created = create(coupon.getId());
+        when(clock.instant()).thenReturn(EXPIRES_AT.toInstant(ZoneOffset.UTC));
+        respond(created, PaymentStatus.PAID, created.totalAmount());
+        paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(created.merchantUid()));
+        assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.USED);
+    }
+
+    @Test
+    @DisplayName("결제 금액이 다르면 쿠폰과 결제 상태를 변경하지 않는다")
+    void rejectsIncorrectPaidAmount() {
+        var created = create(coupon.getId());
+        respond(created, PaymentStatus.PAID, 11110);
+        assertThatThrownBy(() -> paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(created.merchantUid())))
+                .isInstanceOf(InvalidRequestException.class);
+        assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.RESERVED);
+        assertThat(onlyOrder().getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.READY);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("성공 처리 도중 실패하면 결제·쿠폰·재고·이력 전체를 롤백한다")
+    void rollsBackFailedSuccessProcessing() {
+        var created = create(coupon.getId());
+        respond(created, PaymentStatus.PAID, created.totalAmount());
+        doThrow(new IllegalStateException("알림 실패")).when(notificationUseCase).notifyPaidOrder(any());
+        assertThatThrownBy(() -> paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(created.merchantUid())))
+                .isInstanceOf(IllegalStateException.class);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            var reloaded = entityManager.find(MemberCoupon.class, coupon.getId());
+            assertThat(reloaded.getStatus()).isEqualTo(MemberCouponStatus.RESERVED);
+            assertThat(reloaded.getHistories()).filteredOn(h -> h.getHistoryType() == CouponHistoryType.USED).isEmpty();
+            assertThat(onlyOrder().getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.READY);
+            assertThat(entityManager.find(Goods.class, goods.getId()).getStockQuantity()).isEqualTo(100);
+        });
+    }
+
+    @Test
+    @DisplayName("테스트용 결제 완료 경로도 쿠폰과 결제 상태를 한 번만 확정한다")
+    void confirmsTestPaymentOnce() {
+        var created = create(coupon.getId());
+        paymentCompleteUseCase.completePayment(created.merchantUid());
+        paymentCompleteUseCase.completePayment(created.merchantUid());
+        assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.USED);
+        assertThat(onlyOrder().getPayment().isPaid()).isTrue();
+        assertThat(goods.getStockQuantity()).isEqualTo(98);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("리다이렉트와 웹훅이 동시에 성공해도 결제·쿠폰·재고를 한 번만 처리한다")
+    void processesConcurrentPaymentResultsOnce() throws Exception {
+        var created = create(coupon.getId());
+        respond(created, PaymentStatus.PAID, created.totalAmount());
+        var executor = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(created.merchantUid()));
+                return true;
+            });
+            var second = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                paymentUseCase.webhook(event(created, PaymentStatus.PAID));
+                return true;
+            });
+            start.countDown();
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+            assertPaidOnce();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("호출자가 오래된 결제를 먼저 읽었어도 다른 거래의 결제 성공을 재처리하지 않는다")
+    void refreshesPaymentPreviouslyReadByCaller() {
+        var created = create(coupon.getId());
+        respond(created, PaymentStatus.PAID, created.totalAmount());
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            var cached = onlyOrder().getPayment();
+            assertThat(cached.getPaymentStatus()).isEqualTo(PaymentStatus.READY);
+            var executor = Executors.newSingleThreadExecutor();
+            try {
+                executor.submit(() -> paymentUseCase.webhook(event(created, PaymentStatus.PAID))).get(15, TimeUnit.SECONDS);
+                paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(created.merchantUid()));
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            } finally {
+                executor.shutdownNow();
+            }
+        });
+        assertPaidOnce();
+    }
+
+    private void assertPaidOnce() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            assertThat(onlyOrder().getPayment().isPaid()).isTrue();
+            var used = entityManager.find(MemberCoupon.class, coupon.getId());
+            assertThat(used.getStatus()).isEqualTo(MemberCouponStatus.USED);
+            assertThat(used.getHistories()).filteredOn(h -> h.getHistoryType() == CouponHistoryType.USED).hasSize(1);
+            assertThat(entityManager.find(Goods.class, goods.getId()).getStockQuantity()).isEqualTo(98);
+        });
+    }
+
+    private void respond(CreateOrderResponseDTO created, PaymentStatus status, int amount) {
+        when(portOnePort.getPaymentById(created.merchantUid())).thenReturn(new PortOnePaymentResponse(
+                created.merchantUid(), "transaction", "store", status, OffsetDateTime.now(),
+                new PortOnePaymentResponse.Method("card", null, null), new PortOnePaymentResponse.Amount(amount)));
+    }
+
+    private PortOneWebhookServiceRequest event(CreateOrderResponseDTO created, PaymentStatus status) {
+        return new PortOneWebhookServiceRequest(status, null, null, created.merchantUid(), null, null);
     }
 
     private CreateOrderServiceRequest request(Long couponId) {

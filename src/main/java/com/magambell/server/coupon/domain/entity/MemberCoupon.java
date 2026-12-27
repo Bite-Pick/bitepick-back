@@ -4,6 +4,7 @@ import com.magambell.server.common.BaseTimeEntity;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.domain.enums.CouponIssuanceMode;
+import com.magambell.server.coupon.domain.enums.CouponHistoryType;
 import com.magambell.server.coupon.domain.enums.CouponIssueSource;
 import com.magambell.server.coupon.domain.enums.MemberCouponStatus;
 import com.magambell.server.coupon.domain.value.CouponDiscountResult;
@@ -170,5 +171,34 @@ public class MemberCoupon extends BaseTimeEntity {
         reservedOrderId = orderId;
         histories.add(CouponHistory.reserved(this, orderId, now));
         return amounts;
+    }
+
+    public boolean confirmPayment(Long orderId, LocalDateTime now) {
+        if (orderId == null || now == null || !orderId.equals(reservedOrderId)) {
+            throw new InvalidRequestException(ErrorCode.INVALID_COUPON_RESERVATION);
+        }
+        if (status == MemberCouponStatus.USED) {
+            return false;
+        }
+        if (status != MemberCouponStatus.RESERVED) {
+            throw new InvalidRequestException(ErrorCode.INVALID_COUPON_RESERVATION);
+        }
+        status = MemberCouponStatus.USED;
+        histories.add(CouponHistory.paymentChanged(this, orderId, CouponHistoryType.USED,
+                MemberCouponStatus.USED, now));
+        return true;
+    }
+
+    public boolean releaseFailedPayment(Long orderId, LocalDateTime now) {
+        if (orderId == null || now == null) {
+            throw new InvalidRequestException(ErrorCode.INVALID_COUPON_RESERVATION);
+        }
+        if (status != MemberCouponStatus.RESERVED || !orderId.equals(reservedOrderId)) {
+            return false;
+        }
+        status = isExpiredAt(now) ? MemberCouponStatus.EXPIRED : MemberCouponStatus.AVAILABLE;
+        reservedOrderId = null;
+        histories.add(CouponHistory.paymentChanged(this, orderId, CouponHistoryType.RESERVATION_RELEASED, status, now));
+        return true;
     }
 }

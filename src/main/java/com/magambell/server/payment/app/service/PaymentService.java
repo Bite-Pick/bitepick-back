@@ -7,6 +7,8 @@ import static com.magambell.server.payment.domain.enums.PaymentStatus.READY;
 
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
+import com.magambell.server.coupon.app.port.in.CouponPaymentUseCase;
+import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.notification.app.port.in.NotificationUseCase;
 import com.magambell.server.payment.app.port.in.PaymentCompleteUseCase;
 import com.magambell.server.payment.app.port.in.PaymentUseCase;
@@ -37,6 +39,7 @@ public class PaymentService implements PaymentUseCase {
     private final StockUseCase stockUseCase;
     private final NotificationUseCase notificationUseCase;
     private final PaymentCompleteUseCase paymentCompleteUseCase;
+    private final CouponPaymentUseCase couponPaymentUseCase;
 
     @Transactional
     @Override
@@ -61,6 +64,7 @@ public class PaymentService implements PaymentUseCase {
         log.info("PortOne 검증 성공 - merchantUid: {}, amount: {}", portOnePaymentResponse.id(), portOnePaymentResponse.amount().total());
         
         // Payment 엔티티에 PortOne 정보 설정
+        couponPaymentUseCase.confirmPayment(payment.getOrder());
         payment.paid(portOnePaymentResponse, PaymentCompletionType.REDIRECT);
         
         // 재고 차감 포함 완전한 결제 완료 처리는 이미 payment.paid()에서 order.paid() 호출로 처리됨
@@ -104,6 +108,7 @@ public class PaymentService implements PaymentUseCase {
                 validatePaid(portOnePaymentResponse, payment);
                 log.info("PortOne webhook 검증 성공 - merchantUid: {}, amount: {}", portOnePaymentResponse.id(), portOnePaymentResponse.amount().total());
                 
+                couponPaymentUseCase.confirmPayment(payment.getOrder());
                 payment.paid(portOnePaymentResponse, PaymentCompletionType.WEBHOOK);
                 
                 // 재고 차감 처리 추가
@@ -131,7 +136,11 @@ public class PaymentService implements PaymentUseCase {
                 restoreStockIfNecessary(payment);
             }
             case FAILED -> {
+                if (payment.getPaymentStatus() == FAILED) {
+                    return;
+                }
                 validateFailed(portOnePaymentResponse, payment);
+                couponPaymentUseCase.releaseFailedPayment(payment.getOrder());
                 payment.failed();
 
                 restoreStockIfNecessary(payment);
@@ -151,6 +160,9 @@ public class PaymentService implements PaymentUseCase {
         if (!payment.getAmount().equals(response.amount().total())) {
             throw new InvalidRequestException(ErrorCode.TOTAL_PRICE_NOT_EQUALS);
         }
+        if (payment.getPaymentStatus() != READY || payment.getOrder().getOrderStatus() != OrderStatus.PENDING) {
+            throw new InvalidRequestException(ErrorCode.PAYMENT_ALREADY_PROCESSED);
+        }
     }
 
     private void validateCancelled(final PortOnePaymentResponse response, final Payment payment) {
@@ -167,7 +179,7 @@ public class PaymentService implements PaymentUseCase {
             throw new InvalidRequestException(ErrorCode.PAYMENT_ALREADY_PROCESSED);
         }
         if (response.status() != FAILED) {
-            throw new InvalidRequestException(ErrorCode.INVALID_PAYMENT_STATUS_CANCEL);
+            throw new InvalidRequestException(ErrorCode.INVALID_PAYMENT_STATUS_FAILED);
         }
     }
 

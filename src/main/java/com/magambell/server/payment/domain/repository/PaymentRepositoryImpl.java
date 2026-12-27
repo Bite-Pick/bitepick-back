@@ -19,6 +19,7 @@ import com.querydsl.core.types.dsl.NumberExpression;
 import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -32,6 +33,7 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
             List.of(OrderStatus.PAID, OrderStatus.ACCEPTED, OrderStatus.COMPLETED);
 
     private final JPAQueryFactory queryFactory;
+    private final EntityManager entityManager;
 
     @Override
     public Optional<Payment> findByMerchantUidWithLockAndRelations(final String merchantUid) {
@@ -43,6 +45,8 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
         if (lockedPayment == null) {
             return Optional.empty();
         }
+        // 호출자가 먼저 읽었던 결제도 잠금 획득 시점의 상태로 갱신한다.
+        entityManager.refresh(lockedPayment, LockModeType.PESSIMISTIC_WRITE);
 
         queryFactory.selectFrom(payment)
                 .join(payment.order, order).fetchJoin()

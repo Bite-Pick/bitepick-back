@@ -13,6 +13,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.magambell.server.common.exception.InvalidRequestException;
+import com.magambell.server.coupon.app.port.in.CouponPaymentUseCase;
+import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.notification.app.port.in.NotificationUseCase;
 import com.magambell.server.order.domain.entity.Order;
 import com.magambell.server.payment.app.port.in.PaymentCompleteUseCase;
@@ -43,6 +45,7 @@ class PaymentServiceTest {
     @Mock private StockUseCase stockUseCase;
     @Mock private NotificationUseCase notificationUseCase;
     @Mock private PaymentCompleteUseCase paymentCompleteUseCase;
+    @Mock private CouponPaymentUseCase couponPaymentUseCase;
 
     @InjectMocks private PaymentService paymentService;
 
@@ -116,6 +119,8 @@ class PaymentServiceTest {
         PortOnePaymentResponse response = makeResponse(PAID, "ORD-001", 10000);
         Payment payment = mock(Payment.class);
         Order order = mock(Order.class);
+        when(payment.getPaymentStatus()).thenReturn(READY);
+        when(order.getOrderStatus()).thenReturn(OrderStatus.PENDING);
 
         when(portOnePort.getPaymentById("pid-1")).thenReturn(response);
         when(paymentQueryPort.findByMerchantUidWithLockAndRelations("ORD-001")).thenReturn(payment);
@@ -202,6 +207,8 @@ class PaymentServiceTest {
         PortOnePaymentResponse response = makeResponse(PAID, "ORD-001", 10000);
         Payment payment = mock(Payment.class);
         Order order = mock(Order.class);
+        when(payment.getPaymentStatus()).thenReturn(READY);
+        when(order.getOrderStatus()).thenReturn(OrderStatus.PENDING);
 
         when(portOnePort.getPaymentById("pid-1")).thenReturn(response);
         when(paymentQueryPort.findByMerchantUidWithLockAndRelations("ORD-001")).thenReturn(payment);

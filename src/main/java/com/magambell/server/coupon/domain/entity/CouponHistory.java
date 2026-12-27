@@ -83,4 +83,14 @@ public class CouponHistory extends BaseTimeEntity {
         history.orderId = orderId;
         return history;
     }
+
+    static CouponHistory paymentChanged(MemberCoupon coupon, Long orderId, CouponHistoryType type,
+                                         MemberCouponStatus nextStatus, LocalDateTime occurredAt) {
+        CouponHistory history = new CouponHistory(coupon, occurredAt);
+        history.historyType = type;
+        history.previousStatus = MemberCouponStatus.RESERVED;
+        history.nextStatus = nextStatus;
+        history.orderId = orderId;
+        return history;
+    }
 }

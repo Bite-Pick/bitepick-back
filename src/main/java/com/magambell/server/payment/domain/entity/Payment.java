@@ -126,6 +126,13 @@ public class Payment extends BaseTimeEntity {
         this.transactionId = testTransactionId;
     }
 
+    public void completeTestPayment() {
+        this.paymentStatus = PaymentStatus.PAID;
+        this.transactionId = "test_" + merchantUid;
+        this.paidAt = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
+        this.order.paid();
+    }
+
     public Set<User> getOrderStoreOwner() {
         return this.order.getOrderStoreOwner();
     }
