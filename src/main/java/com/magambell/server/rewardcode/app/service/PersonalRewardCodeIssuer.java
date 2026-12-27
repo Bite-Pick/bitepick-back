@@ -28,6 +28,11 @@ public class PersonalRewardCodeIssuer {
         return rewardCodeQueryPort.findPersonalCode(userId).orElseGet(() -> issue(userId));
     }
 
+    /** 같은 트랜잭션에서 방금 가입한 회원용. 다른 요청이 볼 수 없는 회원이므로 기존 코드 확인과 잠금이 필요 없다. */
+    public RewardCode issueForNewMember(Long userId) {
+        return issue(userId);
+    }
+
     private RewardCode issue(Long userId) {
         RewardCodeText code = RewardCodeText.randomPersonal();
         // 약 8,500억 개 중 하나이므로 충돌은 드물다. 조회와 저장 사이의 충돌은 UNIQUE가 막는다.

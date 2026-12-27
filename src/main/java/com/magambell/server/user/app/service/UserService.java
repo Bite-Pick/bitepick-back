@@ -11,6 +11,7 @@ import com.magambell.server.common.exception.NotFoundException;
 import com.magambell.server.common.security.CustomUserDetails;
 import com.magambell.server.common.utility.SecurityUtility;
 import com.magambell.server.store.domain.enums.Approved;
+import com.magambell.server.rewardcode.app.port.in.SignupRewardUseCase;
 import com.magambell.server.user.adapter.out.persistence.UserInfoResponse;
 import com.magambell.server.user.app.port.in.UserUseCase;
 import com.magambell.server.user.app.port.in.dto.UserEmailDTO;
@@ -38,6 +39,7 @@ public class UserService implements UserUseCase {
     private final UserCommandPort userCommandPort;
     private final UserEmailQueryPort userEmailQueryPort;
     private final JwtService jwtService;
+    private final SignupRewardUseCase signupRewardUseCase;
 
     @Transactional
     public void register(RegisterServiceRequest request) {
@@ -47,7 +49,8 @@ public class UserService implements UserUseCase {
 
         String password = SecurityUtility.encodePassword(request.password());
         userEmailQueryPort.deleteEmail(request.email());
-        userCommandPort.register(request.toCreateUserDTO(password));
+        User user = userCommandPort.register(request.toCreateUserDTO(password));
+        signupRewardUseCase.completeSignup(user.getId(), request.referralCode());
     }
 
     @Override

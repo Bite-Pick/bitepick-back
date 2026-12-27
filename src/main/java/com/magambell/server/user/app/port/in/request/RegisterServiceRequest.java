@@ -12,7 +12,8 @@ public record RegisterServiceRequest(
         UserRole userRole,
         String authCode,
         SignupSource signupSource,
-        String signupSourceDetail) {
+        String signupSourceDetail,
+        String referralCode) {
 
     public UserDTO toCreateUserDTO(final String password) {
         String normalizedSignupSourceDetail = signupSource == SignupSource.OTHER && signupSourceDetail != null
