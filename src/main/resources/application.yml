@@ -30,10 +30,21 @@ oauth:
     client_secret: ${NAVER_CLIENT_SECRET:test-client-secret}
 
 portone:
+  request-timeout-seconds: ${PORT_ONE_REQUEST_TIMEOUT_SECONDS:65}
   secret:
     store-id: ${PORT_ONE_STORE_ID:test-store-id}
     api-key: ${PORT_ONE_API_KEY:test-api-key}
     web-hook: ${PORT_ONE_WEB_HOOK:test-web-hook}
+
+payment:
+  reconciliation:
+    enabled: ${PAYMENT_RECONCILIATION_ENABLED:true}
+    cron: "${PAYMENT_RECONCILIATION_CRON:0 */5 * * * *}"
+    pending-minutes: ${PAYMENT_RECONCILIATION_PENDING_MINUTES:30}
+    retry-minutes: ${PAYMENT_RECONCILIATION_RETRY_MINUTES:5}
+    # 미결제로 종료한 주문의 늦은 결제를 주문 생성 후 몇 분까지 확인할지. pending-minutes보다 커야 한다.
+    late-payment-minutes: ${PAYMENT_RECONCILIATION_LATE_PAYMENT_MINUTES:120}
+    batch-size: ${PAYMENT_RECONCILIATION_BATCH_SIZE:100}
 
 firebase:
   config:

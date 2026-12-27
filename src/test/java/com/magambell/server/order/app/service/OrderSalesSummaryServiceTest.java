@@ -6,6 +6,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
+import com.magambell.server.payment.app.port.out.response.SalesAmountDetailDTO;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.NotFoundException;
 import com.magambell.server.goods.app.port.out.GoodsQueryPort;
@@ -81,7 +82,9 @@ class OrderSalesSummaryServiceTest {
                 10L,
                 30_000L,
                 3L,
-                firstSoldAt
+                firstSoldAt,
+                new SalesAmountDetailDTO(90_000L, 3_000L, 2_000L, 1_000L),
+                new SalesAmountDetailDTO(31_000L, 1_000L, 1_000L, 0L)
         );
 
         given(userQueryPort.findById(userId)).willReturn(user);
@@ -97,6 +100,8 @@ class OrderSalesSummaryServiceTest {
         assertThat(result.totalAmount()).isEqualTo(87_000L);
         assertThat(result.totalOrderCount()).isEqualTo(10L);
         assertThat(result.monthlyAmount()).isEqualTo(30_000L);
+        assertThat(result.totalDetail()).isEqualTo(repositorySummary.totalDetail());
+        assertThat(result.monthlyDetail()).isEqualTo(repositorySummary.monthlyDetail());
         assertThat(result.monthlyOrderCount()).isEqualTo(3L);
         assertThat(result.monthStartDate()).isEqualTo(LocalDate.of(2026, 9, 1));
         assertThat(result.firstSoldAt()).isEqualTo(firstSoldAt);
@@ -120,7 +125,8 @@ class OrderSalesSummaryServiceTest {
         given(store.getId()).willReturn(storeId);
         given(paymentQueryPort.getStoreSalesSummary(
                 storeId, LocalDateTime.of(2026, 9, 1, 0, 0), calculatedAt))
-                .willReturn(new StoreSalesSummaryDTO(0L, 0L, 0L, 0L, null));
+                .willReturn(new StoreSalesSummaryDTO(0L, 0L, 0L, 0L, null,
+                        SalesAmountDetailDTO.EMPTY, SalesAmountDetailDTO.EMPTY));
 
         // when
         OrderStoreSalesSummaryDTO result = orderService.getStoreSalesSummary(userId, calculatedAt);

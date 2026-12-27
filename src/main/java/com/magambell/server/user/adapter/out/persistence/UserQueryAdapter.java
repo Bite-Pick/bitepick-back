@@ -12,6 +12,8 @@ import com.magambell.server.user.app.port.out.dto.UserInfoDTO;
 import com.magambell.server.user.domain.entity.User;
 import com.magambell.server.user.domain.enums.UserRole;
 import com.magambell.server.user.domain.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 public class UserQueryAdapter implements UserQueryPort {
 
     private final UserRepository userRepository;
+    private final EntityManager entityManager;
 
     @Override
     public boolean existsByEmail(final String email) {
@@ -47,6 +50,15 @@ public class UserQueryAdapter implements UserQueryPort {
     public User findById(final Long userId) {
         return userRepository.findByIdAndUserStatus(userId, ACTIVE)
                 .orElseThrow(() -> new NotFoundException(ErrorCode.USER_NOT_FOUND));
+    }
+
+    @Override
+    public User findByIdForUpdate(final Long userId) {
+        entityManager.flush();
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException(ErrorCode.USER_NOT_FOUND));
+        entityManager.refresh(user, LockModeType.PESSIMISTIC_WRITE);
+        return user;
     }
 
     @Override

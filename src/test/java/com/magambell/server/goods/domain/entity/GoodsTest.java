@@ -14,11 +14,14 @@ import com.magambell.server.store.domain.entity.Store;
 import com.magambell.server.user.domain.entity.User;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -57,6 +60,31 @@ class GoodsTest {
 
         assertThatThrownBy(dto::toGoods)
                 .isInstanceOf(InvalidRequestException.class);
+    }
+
+    // ── isPickupTimeAvailable ────────────────────────────────────────────
+
+    @ParameterizedTest
+    @CsvSource({"08:59,false", "09:00,true", "18:00,true", "18:01,false"})
+    @DisplayName("isPickupTimeAvailable: 날짜와 관계없이 판매 시작·종료 시각을 포함해 비교한다")
+    void isPickupTimeAvailable_comparesTimeOnly(LocalTime pickup, boolean expected) {
+        Goods goods = createGoods(5);
+
+        assertThat(goods.isPickupTimeAvailable(START.toLocalDate().plusDays(3).atTime(pickup))).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"22:59,false", "23:00,true", "00:00,true", "02:00,true", "02:01,false"})
+    @DisplayName("isPickupTimeAvailable: 자정을 넘는 판매 시간대는 판매 시작 후 날짜가 맞춰진 뒤에도 허용한다")
+    void isPickupTimeAvailable_overnight(LocalTime pickup, boolean expected) {
+        when(store.isOwnedBy(user)).thenReturn(true);
+        Goods goods = new RegisterGoodsDTO("심야 상품", START.withHour(23), START.plusDays(1).withHour(2),
+                5, 10000, 10, 9000, null, List.of()).toGoods();
+        goods.addStore(store);
+        goods.changeStatus(user, ON, START.withHour(1));
+        assertThat(goods.getEndTime()).isBefore(goods.getStartTime());
+
+        assertThat(goods.isPickupTimeAvailable(START.toLocalDate().atTime(pickup))).isEqualTo(expected);
     }
 
     // ── changeStatus ──────────────────────────────────────────────────────

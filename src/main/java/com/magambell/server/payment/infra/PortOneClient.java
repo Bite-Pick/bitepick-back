@@ -1,14 +1,17 @@
 package com.magambell.server.payment.infra;
 
+import com.magambell.server.common.exception.InternalServerException;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.common.exception.NotFoundException;
 import com.magambell.server.payment.app.port.out.PortOnePort;
 import java.util.HashMap;
 import java.util.Map;
+import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -21,6 +24,7 @@ import reactor.core.publisher.Mono;
 @Component
 public class PortOneClient implements PortOnePort {
     private static final String BASE_URL = "https://api.portone.io";
+    private static final String PAYMENT_NOT_FOUND_TYPE = "PAYMENT_NOT_FOUND";
 
     private final WebClient webClient;
 
@@ -29,6 +33,9 @@ public class PortOneClient implements PortOnePort {
 
     @Value("${portone.secret.api-key}")
     private String apiSecret;
+
+    @Value("${portone.request-timeout-seconds:65}")
+    private long requestTimeoutSeconds = 65;
 
 
     @Override
@@ -40,14 +47,10 @@ public class PortOneClient implements PortOnePort {
                 .retrieve()
                 .onStatus(
                         HttpStatusCode::isError,
-                        clientResponse -> clientResponse.bodyToMono(String.class)
-                                .flatMap(errorBody -> {
-                                    errorLog(clientResponse, errorBody);
-                                    return Mono.error(new NotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
-                                })
+                        this::toException
                 )
                 .bodyToMono(PortOnePaymentResponse.class)
-                .block();
+                .block(Duration.ofSeconds(requestTimeoutSeconds));
     }
 
     @Override
@@ -55,25 +58,36 @@ public class PortOneClient implements PortOnePort {
         String accessToken = getPortOneAccessToken();
 
         Map<String, Object> cancelRequest = new HashMap<>();
-        cancelRequest.put("cancelAmount", totalPrice);
+        cancelRequest.put("amount", totalPrice);
         cancelRequest.put("reason", reason);
 
         webClient.post()
                 .uri(BASE_URL + "/payments/{paymentId}/cancel", paymentId)
                 .header("Authorization", "Bearer " + accessToken)
+                .header("Idempotency-Key", "\"full-cancel-" + paymentId + "\"")
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(cancelRequest)
                 .retrieve()
                 .onStatus(
                         HttpStatusCode::isError,
-                        clientResponse -> clientResponse.bodyToMono(String.class)
-                                .flatMap(errorBody -> {
-                                    errorLog(clientResponse, errorBody);
-                                    return Mono.error(new NotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
-                                })
+                        this::toException
                 )
                 .bodyToMono(Void.class)
-                .block();
+                .block(Duration.ofSeconds(requestTimeoutSeconds));
+    }
+
+    /** 결제 시도 자체가 없는 경우만 PAYMENT_NOT_FOUND로 구분한다. 인증·장애 등 나머지는 결과를 알 수 없는 오류다. */
+    private Mono<? extends Throwable> toException(final ClientResponse clientResponse) {
+        return clientResponse.bodyToMono(String.class)
+                .defaultIfEmpty("")
+                .map(errorBody -> {
+                    errorLog(clientResponse, errorBody);
+                    if (clientResponse.statusCode().value() == HttpStatus.NOT_FOUND.value()
+                            && errorBody.contains(PAYMENT_NOT_FOUND_TYPE)) {
+                        return new NotFoundException(ErrorCode.PAYMENT_NOT_FOUND);
+                    }
+                    return new InternalServerException(ErrorCode.PAYMENT_PROVIDER_ERROR);
+                });
     }
 
     private void errorLog(final ClientResponse clientResponse, final String errorBody) {
@@ -91,7 +105,7 @@ public class PortOneClient implements PortOnePort {
                 .bodyValue(body)
                 .retrieve()
                 .bodyToMono(PortOneTokenResponse.class)
-                .block();
+                .block(Duration.ofSeconds(requestTimeoutSeconds));
 
         if (response == null || response.accessToken() == null) {
             log.error("PortOne AccessToken 발급 실패: 응답이 null이거나 accessToken이 없음.");

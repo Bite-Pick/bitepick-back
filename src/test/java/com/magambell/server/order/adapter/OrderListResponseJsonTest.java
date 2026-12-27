@@ -49,6 +49,10 @@ class OrderListResponseJsonTest {
         // DTO 재사용이나 반복 직렬화로 값이 누적 변환되지 않는다.
         assertThat(serializeItem(dto).get("completedAt").asText()).isEqualTo(expected);
         assertThat(item.get("orderId").asText()).isEqualTo("123");
+        assertThat(item.get("discount").asInt()).isEqualTo(10);
+        assertThat(item.get("totalPrice").asInt()).isEqualTo(9000);
+        assertThat(item.get("couponDiscountAmount").asInt()).isEqualTo(1000);
+        assertThat(item.get("paymentAmount").asInt()).isEqualTo(8000);
         assertThat(item.get("goodsList").get(0).get("orderGoodsId").asText()).isEqualTo("456");
     }
 
@@ -70,6 +74,6 @@ class OrderListResponseJsonTest {
     private OrderListDTO createDto(final LocalDateTime completedAt) {
         return new OrderListDTO(123L, OrderStatus.COMPLETED, CREATED_AT, completedAt, "메모",
                 789L, "매장", Set.of(), List.of(new OrderListDTO.OrderGoodsInfo(456L, "상품", 1, 9000)),
-                Set.of(), null, null, 37.5, 127.0, PICKUP_TIME, "주소", 10, false);
+                Set.of(), null, null, 37.5, 127.0, PICKUP_TIME, "주소", 10, false, 9000, 1000, 8000);
     }
 }

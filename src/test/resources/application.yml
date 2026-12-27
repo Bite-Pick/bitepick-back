@@ -2,6 +2,14 @@ app:
   version-check:
     enabled: false
 
+coupon:
+  expiration:
+    enabled: false
+
+payment:
+  reconciliation:
+    enabled: false
+
 spring:
   profiles:
     active: test

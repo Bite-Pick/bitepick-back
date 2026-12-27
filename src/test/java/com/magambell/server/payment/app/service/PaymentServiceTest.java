@@ -12,7 +12,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.magambell.server.order.app.port.in.OrderCancellationUseCase;
 import com.magambell.server.common.exception.InvalidRequestException;
+import com.magambell.server.coupon.app.port.in.CouponPaymentUseCase;
+import com.magambell.server.coupon.app.port.in.CouponCancellationUseCase;
+import com.magambell.server.payment.app.port.in.PaymentRefundUseCase;
+import com.magambell.server.payment.app.port.out.response.PaymentRefundDTO;
+import com.magambell.server.payment.domain.enums.RefundStatus;
+import com.magambell.server.common.enums.ErrorCode;
+import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.notification.app.port.in.NotificationUseCase;
 import com.magambell.server.order.domain.entity.Order;
 import com.magambell.server.payment.app.port.in.PaymentCompleteUseCase;
@@ -43,6 +51,10 @@ class PaymentServiceTest {
     @Mock private StockUseCase stockUseCase;
     @Mock private NotificationUseCase notificationUseCase;
     @Mock private PaymentCompleteUseCase paymentCompleteUseCase;
+    @Mock private CouponPaymentUseCase couponPaymentUseCase;
+    @Mock private CouponCancellationUseCase couponCancellationUseCase;
+    @Mock private PaymentRefundUseCase paymentRefundUseCase;
+    @Mock private OrderCancellationUseCase orderCancellationUseCase;
 
     @InjectMocks private PaymentService paymentService;
 
@@ -116,6 +128,8 @@ class PaymentServiceTest {
         PortOnePaymentResponse response = makeResponse(PAID, "ORD-001", 10000);
         Payment payment = mock(Payment.class);
         Order order = mock(Order.class);
+        when(payment.getPaymentStatus()).thenReturn(READY);
+        when(order.getOrderStatus()).thenReturn(OrderStatus.PENDING);
 
         when(portOnePort.getPaymentById("pid-1")).thenReturn(response);
         when(paymentQueryPort.findByMerchantUidWithLockAndRelations("ORD-001")).thenReturn(payment);
@@ -123,7 +137,6 @@ class PaymentServiceTest {
         when(payment.isPaid()).thenReturn(false);
         when(payment.getAmount()).thenReturn(10000);
         when(payment.getOrder()).thenReturn(order);
-        when(order.getOrderGoodsList()).thenReturn(List.of());
         when(payment.getOrderStoreOwner()).thenReturn(Set.of());
 
         paymentService.redirectPaid(new PaymentRedirectPaidServiceRequest("pid-1"));
@@ -202,6 +215,8 @@ class PaymentServiceTest {
         PortOnePaymentResponse response = makeResponse(PAID, "ORD-001", 10000);
         Payment payment = mock(Payment.class);
         Order order = mock(Order.class);
+        when(payment.getPaymentStatus()).thenReturn(READY);
+        when(order.getOrderStatus()).thenReturn(OrderStatus.PENDING);
 
         when(portOnePort.getPaymentById("pid-1")).thenReturn(response);
         when(paymentQueryPort.findByMerchantUidWithLockAndRelations("ORD-001")).thenReturn(payment);
@@ -209,7 +224,6 @@ class PaymentServiceTest {
         when(payment.isPaid()).thenReturn(false);
         when(payment.getAmount()).thenReturn(10000);
         when(payment.getOrder()).thenReturn(order);
-        when(order.getOrderGoodsList()).thenReturn(List.of());
         when(payment.getOrderStoreOwner()).thenReturn(Set.of());
 
         paymentService.webhook(webhookRequest(PAID, "pid-1"));
@@ -236,50 +250,56 @@ class PaymentServiceTest {
     }
 
     @Test
-    @DisplayName("webhook CANCELLED: 결제가 완료되지 않은 상태에서 취소 요청 시 예외를 던진다")
-    void webhookCancelled_notPaid_throwsException() {
+    @DisplayName("webhook CANCELLED: 로컬 성공 처리가 누락됐어도 전체 취소 확인을 통해 예약을 해제한다")
+    void webhookCancelled_notPaid_releasesReservationAfterConfirmation() {
         PortOnePaymentResponse response = makeResponse(CANCELLED, "ORD-001", 10000);
         Payment payment = mock(Payment.class);
-
+        Order order = mock(Order.class);
         when(portOnePort.getPaymentById("pid-1")).thenReturn(response);
         when(paymentQueryPort.findByMerchantUidWithLockAndRelations("ORD-001")).thenReturn(payment);
         when(payment.getPaymentStatus()).thenReturn(READY);
-        when(payment.isPaid()).thenReturn(false);
-
-        assertThatThrownBy(() -> paymentService.webhook(webhookRequest(CANCELLED, "pid-1")))
-                .isInstanceOf(InvalidRequestException.class);
+        when(payment.getOrder()).thenReturn(order);
+        when(paymentRefundUseCase.confirmWebhook(payment, response)).thenReturn(
+                new PaymentRefundDTO("ORD-001", 10000, 10000, "외부 취소", null, RefundStatus.CONFIRMED));
+        paymentService.webhook(webhookRequest(CANCELLED, "pid-1"));
+        verify(couponCancellationUseCase).restoreAfterCancellation(order);
+        verify(payment).hookCancel();
     }
 
     @Test
-    @DisplayName("webhook CANCELLED: PortOne 상태가 CANCELLED가 아니면 예외를 던진다")
-    void webhookCancelled_portOneStatusNotCancelled_throwsException() {
+    @DisplayName("webhook CANCELLED: 환불이 확인되지 않으면 쿠폰·재고·결제를 변경하지 않는다")
+    void webhookCancelled_unconfirmed_doesNotRestore() {
         PortOnePaymentResponse response = makeResponse(PAID, "ORD-001", 10000);
         Payment payment = mock(Payment.class);
-
         when(portOnePort.getPaymentById("pid-1")).thenReturn(response);
         when(paymentQueryPort.findByMerchantUidWithLockAndRelations("ORD-001")).thenReturn(payment);
         when(payment.getPaymentStatus()).thenReturn(PAID);
-        when(payment.isPaid()).thenReturn(true);
-
+        when(paymentRefundUseCase.confirmWebhook(payment, response))
+                .thenThrow(new InvalidRequestException(ErrorCode.REFUND_NOT_CONFIRMED));
         assertThatThrownBy(() -> paymentService.webhook(webhookRequest(CANCELLED, "pid-1")))
                 .isInstanceOf(InvalidRequestException.class);
+        verify(couponCancellationUseCase, never()).restoreAfterCancellation(any());
+        verify(stockUseCase, never()).restoreStockIfNecessary(any());
+        verify(payment, never()).hookCancel();
     }
 
     @Test
-    @DisplayName("webhook CANCELLED: 정상 취소 처리 시 hookCancel()을 호출하고 재고를 복구한다")
-    void webhookCancelled_success_callsHookCancelAndRestoresStock() {
+    @DisplayName("webhook CANCELLED: 정상 취소는 결제 상태 변경 전에 재고와 쿠폰을 복구한다")
+    void webhookCancelled_success_restoresBeforeChangingPaymentStatus() {
         PortOnePaymentResponse response = makeResponse(CANCELLED, "ORD-001", 10000);
         Payment payment = mock(Payment.class);
-
+        Order order = mock(Order.class);
         when(portOnePort.getPaymentById("pid-1")).thenReturn(response);
         when(paymentQueryPort.findByMerchantUidWithLockAndRelations("ORD-001")).thenReturn(payment);
         when(payment.getPaymentStatus()).thenReturn(PAID);
-        when(payment.isPaid()).thenReturn(true);
-
+        when(payment.getOrder()).thenReturn(order);
+        when(paymentRefundUseCase.confirmWebhook(payment, response)).thenReturn(
+                new PaymentRefundDTO("ORD-001", 10000, 10000, "외부 취소", null, RefundStatus.CONFIRMED));
         paymentService.webhook(webhookRequest(CANCELLED, "pid-1"));
-
-        verify(payment).hookCancel();
-        verify(stockUseCase).restoreStockIfNecessary(payment);
+        var sequence = org.mockito.Mockito.inOrder(couponCancellationUseCase, stockUseCase, payment);
+        sequence.verify(couponCancellationUseCase).restoreAfterCancellation(order);
+        sequence.verify(stockUseCase).restoreStockIfNecessary(payment);
+        sequence.verify(payment).hookCancel();
     }
 
     // ── webhook FAILED ────────────────────────────────────────────────────

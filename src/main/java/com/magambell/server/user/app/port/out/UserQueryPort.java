@@ -20,6 +20,8 @@ public interface UserQueryPort {
 
     User findById(Long userId);
 
+    User findByIdForUpdate(Long userId);
+
     boolean existsUserBySocial(ProviderType providerType, String providerId);
 
     boolean existsByNickName(String nickName);

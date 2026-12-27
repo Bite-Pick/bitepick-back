@@ -4,6 +4,7 @@ import static com.magambell.server.goods.domain.entity.QGoods.goods;
 import static com.magambell.server.order.domain.entity.QOrder.order;
 import static com.magambell.server.order.domain.entity.QOrderGoods.orderGoods;
 import static com.magambell.server.payment.domain.entity.QPayment.payment;
+import static com.magambell.server.payment.domain.entity.QPaymentRefund.paymentRefund;
 import static com.magambell.server.review.domain.entity.QReview.review;
 import static com.magambell.server.store.domain.entity.QStore.store;
 import static com.magambell.server.store.domain.entity.QStoreImage.storeImage;
@@ -181,7 +182,10 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                                                 order.pickupTime,
                                                 store.address,
                                                 goods.discount,
-                                                review.id.isNotNull()
+                                                review.id.isNotNull(),
+                                                order.totalPrice,
+                                                order.couponDiscountAmount,
+                                                paymentAmount()
                                         )
                                 )
                 );
@@ -201,7 +205,8 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                 dto.orderId(), dto.orderStatus(), dto.createdAt(), dto.completedAt(), dto.memo(),
                 dto.storeId(), dto.storeName(), dto.imageUrls(), List.copyOf(goodsById.values()),
                 dto.reviewIds(), dto.payType(), dto.easyPayProvider(), dto.latitude(), dto.longitude(),
-                dto.pickupTime(), dto.address(), dto.discount(), dto.isReviewWritten()
+                dto.pickupTime(), dto.address(), dto.discount(), dto.isReviewWritten(),
+                dto.totalPrice(), dto.couponDiscountAmount(), dto.paymentAmount()
         );
     }
 
@@ -225,7 +230,11 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                                 store.id,
                                 review.id.min(),
                                 payment.payType,
-                                payment.easyPayProvider
+                                payment.easyPayProvider,
+                                order.couponDiscountAmount,
+                                paymentAmount(),
+                                paymentRefund.refundedAmount,
+                                paymentRefund.status
                         ))
                         .from(order)
                         .innerJoin(orderGoods).on(orderGoods.order.id.eq(order.id))
@@ -233,6 +242,7 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                         .innerJoin(store).on(store.id.eq(goods.store.id))
                         .leftJoin(storeImage).on(storeImage.store.id.eq(store.id))
                         .innerJoin(payment).on(payment.order.id.eq(order.id))
+                        .leftJoin(paymentRefund).on(paymentRefund.merchantUid.eq(payment.merchantUid))
                         .leftJoin(review).on(review.orderGoods.id.eq(orderGoods.id))
                         .where(
                                 order.id.eq(orderId),
@@ -281,7 +291,11 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                                                 orderGoods.quantity,
                                                 order.totalPrice,
                                                 customer.phoneNumber,
-                                                goods.name
+                                                goods.name,
+                                                order.couponDiscountAmount,
+                                                paymentAmount(),
+                                                order.platformDiscountAmount,
+                                                order.storeDiscountAmount
                                         )
                                 )
                 );
@@ -393,6 +407,11 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                         order.createdAt.loe(minusMinutes)
                 )
                 .fetch();
+    }
+
+    // 쿠폰 도입 전 주문은 결제 금액 컬럼이 null이며, 할인이 없었으므로 주문 금액과 같다.
+    private NumberExpression<Integer> paymentAmount() {
+        return order.paymentAmount.coalesce(order.totalPrice);
     }
 
     private BooleanBuilder buildOrderStatusCondition(OrderStatus orderStatus) {
