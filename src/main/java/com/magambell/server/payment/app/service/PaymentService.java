@@ -5,6 +5,9 @@ import static com.magambell.server.payment.domain.enums.PaymentStatus.FAILED;
 import static com.magambell.server.payment.domain.enums.PaymentStatus.PAID;
 import static com.magambell.server.payment.domain.enums.PaymentStatus.READY;
 
+import com.magambell.server.order.domain.enums.RejectReason;
+import com.magambell.server.order.app.port.in.OrderCancellationUseCase;
+import com.magambell.server.common.exception.LatePaymentRefundedException;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.app.port.in.CouponPaymentUseCase;
@@ -40,12 +43,18 @@ public class PaymentService implements PaymentUseCase, PaymentResultUseCase {
     private final CouponPaymentUseCase couponPaymentUseCase;
     private final CouponCancellationUseCase couponCancellationUseCase;
     private final PaymentRefundUseCase paymentRefundUseCase;
+    private final OrderCancellationUseCase orderCancellationUseCase;
 
-    @Transactional
+    // 늦은 결제의 환불 결과는 유지하고, 고객에게는 주문이 완료되지 않았음을 오류로 알린다.
+    @Transactional(noRollbackFor = LatePaymentRefundedException.class)
     @Override
     public void redirectPaid(final PaymentRedirectPaidServiceRequest request) {
         var response = portOnePort.getPaymentById(request.paymentId());
         var payment = paymentQueryPort.findByMerchantUidWithLockAndRelations(response.id());
+        if (isLatePayment(payment, response)) {
+            refundLatePayment(payment);
+            throw new LatePaymentRefundedException();
+        }
         completePaid(payment, response, PaymentCompletionType.REDIRECT);
     }
 
@@ -55,7 +64,13 @@ public class PaymentService implements PaymentUseCase, PaymentResultUseCase {
         var response = portOnePort.getPaymentById(request.paymentId());
         var payment = paymentQueryPort.findByMerchantUidWithLockAndRelations(response.id());
         switch (request.paymentStatus()) {
-            case PAID -> completePaid(payment, response, PaymentCompletionType.WEBHOOK);
+            case PAID -> {
+                if (isLatePayment(payment, response)) {
+                    refundLatePayment(payment);
+                } else {
+                    completePaid(payment, response, PaymentCompletionType.WEBHOOK);
+                }
+            }
             case CANCELLED -> completeCancelled(payment, response);
             case FAILED -> completeFailed(payment, response);
             default -> { }
@@ -76,6 +91,26 @@ public class PaymentService implements PaymentUseCase, PaymentResultUseCase {
             case CANCELLED -> completeCancelled(payment, response);
             default -> { }
         }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    @Override
+    public void closeUnpaid(Payment payment) {
+        if (payment.getPaymentStatus() != READY || payment.getOrder().getOrderStatus() != OrderStatus.PENDING) {
+            throw new InvalidRequestException(ErrorCode.PAYMENT_ALREADY_PROCESSED);
+        }
+        couponPaymentUseCase.releaseFailedPayment(payment.getOrder());
+        payment.closeUnpaid();
+    }
+
+    private boolean isLatePayment(Payment payment, PortOnePaymentResponse response) {
+        return response.status() == PAID
+                && (payment.getPaymentStatus() == FAILED || payment.getPaymentStatus() == CANCELLED);
+    }
+
+    /** 실패·취소로 종료하며 쿠폰을 이미 돌려줬으므로 주문을 되살리지 않고 전액 환불한다. */
+    private void refundLatePayment(Payment payment) {
+        orderCancellationUseCase.reconcileCancellation(payment.getMerchantUid(), RejectReason.SYSTEM);
     }
 
     private void completePaid(Payment payment, PortOnePaymentResponse response, PaymentCompletionType source) {
@@ -108,7 +143,8 @@ public class PaymentService implements PaymentUseCase, PaymentResultUseCase {
     }
 
     private void completeFailed(Payment payment, PortOnePaymentResponse response) {
-        if (payment.getPaymentStatus() == FAILED) {
+        // 결제 전에 취소한 주문에 결제창 종료·실패 결과가 뒤늦게 도착할 수 있다.
+        if (payment.getPaymentStatus() == FAILED || payment.getPaymentStatus() == CANCELLED) {
             return;
         }
         if (payment.getPaymentStatus() != READY) {

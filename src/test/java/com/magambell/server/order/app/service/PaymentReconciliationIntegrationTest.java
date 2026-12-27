@@ -10,6 +10,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import com.magambell.server.payment.domain.enums.RefundStatus;
+import com.magambell.server.payment.app.port.in.request.PaymentRedirectPaidServiceRequest;
+import com.magambell.server.common.exception.LatePaymentRefundedException;
+import com.magambell.server.common.exception.NotFoundException;
+import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.config.JpaAuditingConfig;
 import com.magambell.server.common.config.QuerydslConfig;
 import com.magambell.server.common.exception.InvalidRequestException;
@@ -81,6 +86,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -114,6 +121,7 @@ class PaymentReconciliationIntegrationTest {
     private static final LocalDateTime NOW = ISSUED_AT.plusMinutes(40);
     private static final LocalDateTime PENDING_BEFORE = NOW.minusMinutes(30);
     private static final LocalDateTime RETRY_BEFORE = NOW.minusMinutes(5);
+    private static final LocalDateTime LATE_AFTER = NOW.minusMinutes(120);
     private static final LocalDateTime OLD = ISSUED_AT.minusDays(1);
 
     @Autowired private EntityManager entityManager;
@@ -191,14 +199,105 @@ class PaymentReconciliationIntegrationTest {
     }
 
     @Test
-    @DisplayName("서버 대기 시간이 지났어도 결제 진행 중이면 만료된 예약도 임의 해제하지 않는다")
-    void keepsReservationForRemoteReady() {
+    @DisplayName("대기 시간이 지난 뒤 결제사에서도 미결제이면 주문을 종료하고 지난 기한은 연장하지 않고 예약을 해제한다")
+    void closesUnpaidOrder() {
         var created = create(coupon.getId());
         when(clock.instant()).thenReturn(EXPIRES_AT.toInstant(ZoneOffset.UTC));
         respond(created, PaymentStatus.READY, 0);
         reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
-        assertState(created, PaymentStatus.READY, OrderStatus.PENDING, MemberCouponStatus.RESERVED, 100);
+        reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
+        assertState(created, PaymentStatus.FAILED, OrderStatus.FAILED, MemberCouponStatus.EXPIRED, 100);
         verify(portOnePort, never()).cancelPayment(any(), any(), any());
+        tx(() -> assertThat(entityManager.find(Order.class, orderId(created)).getPayment().getFailReason())
+                .isEqualTo("결제 미완료로 주문 종료"));
+    }
+
+    @Test
+    @DisplayName("결제창을 열지 않아 결제사에 이력이 없는 주문도 종료하고 쿠폰을 돌려준다")
+    void closesNeverAttemptedOrder() {
+        var created = create(coupon.getId());
+        when(portOnePort.getPaymentById(created.merchantUid())).thenThrow(new NotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
+        reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
+        reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
+        assertState(created, PaymentStatus.FAILED, OrderStatus.FAILED, MemberCouponStatus.AVAILABLE, 100);
+        assertThat(reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, LATE_AFTER, null, 100)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentStatus.class, names = {"READY", "FAILED"})
+    @DisplayName("미결제 종료나 결제 실패 뒤 같은 결제 번호로 결제되면 주문을 되살리지 않고 한 번만 전액 환불한다")
+    void refundsLateWebhookAfterClosing(PaymentStatus closedBy) {
+        var created = create(coupon.getId());
+        respond(created, closedBy, 0);
+        reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
+        confirmRefundAfterPaidQuery(created);
+        paymentUseCase.webhook(event(created, PaymentStatus.PAID));
+        paymentUseCase.webhook(event(created, PaymentStatus.PAID));
+        assertLateRefund(created, OrderStatus.REJECTED);
+        verify(notificationUseCase, never()).notifyPaidOrder(any());
+    }
+
+    @Test
+    @DisplayName("결제 전에 취소한 주문이 결제되면 취소 상태를 유지한 채 전액 환불하고 환불액을 기록한다")
+    void refundsLatePaymentAfterCustomerCancellation() {
+        var created = create(coupon.getId());
+        respond(created, PaymentStatus.READY, 0);
+        orderUseCase.cancelOrder(orderId(created), customer.getId());
+        confirmRefundAfterPaidQuery(created);
+        paymentUseCase.webhook(event(created, PaymentStatus.PAID));
+        assertLateRefund(created, OrderStatus.CANCELED);
+    }
+
+    @Test
+    @DisplayName("늦은 결제의 리다이렉트는 환불 결과를 보존하고 고객에게 완료가 아님을 알린다")
+    void keepsLateRefundWhenRedirectFails() {
+        var created = create(coupon.getId());
+        respond(created, PaymentStatus.READY, 0);
+        reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
+        confirmRefundAfterPaidQuery(created);
+        assertThatThrownBy(() -> paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(created.merchantUid())))
+                .isInstanceOf(LatePaymentRefundedException.class);
+        assertLateRefund(created, OrderStatus.REJECTED);
+    }
+
+    @Test
+    @DisplayName("성공 알림이 누락된 늦은 결제도 정해진 시간 안에는 배치가 찾아 환불하고 환불 후에는 제외한다")
+    void findsLatePaymentWithoutWebhook() {
+        var closed = create(null);
+        var cancelled = create(coupon.getId());
+        respond(closed, PaymentStatus.READY, 0);
+        reconciliation.reconcile(closed.merchantUid(), PENDING_BEFORE);
+        respond(cancelled, PaymentStatus.READY, 0);
+        orderUseCase.cancelOrder(orderId(cancelled), customer.getId());
+        moveTo(LATE_AFTER.minusSeconds(1));
+        assertThat(targets()).isEmpty();
+        moveTo(LATE_AFTER);
+        assertThat(targets()).containsExactlyInAnyOrder(closed.merchantUid(), cancelled.merchantUid());
+        confirmRefundAfterPaidQuery(closed);
+        when(portOnePort.getPaymentById(cancelled.merchantUid())).thenReturn(
+                response(cancelled, PaymentStatus.PAID, 0), response(cancelled, PaymentStatus.CANCELLED, 10109));
+        targets().forEach(uid -> reconciliation.reconcile(uid, PENDING_BEFORE));
+        assertLateRefund(cancelled, OrderStatus.CANCELED);
+        verify(portOnePort, times(1)).cancelPayment(eq(closed.merchantUid()), eq(11110), any());
+        moveTo(LATE_AFTER);
+        assertThat(targets()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("늦은 결제의 환불 응답을 받지 못하면 미확정으로 남기고 다음 배치에서 확인한다")
+    void retriesUnknownLateRefund() {
+        var created = create(coupon.getId());
+        respond(created, PaymentStatus.READY, 0);
+        orderUseCase.cancelOrder(orderId(created), customer.getId());
+        respond(created, PaymentStatus.PAID, 0);
+        doThrow(new IllegalStateException("응답 유실")).when(portOnePort).cancelPayment(any(), any(), any());
+        assertThatThrownBy(() -> paymentUseCase.webhook(event(created, PaymentStatus.PAID)))
+                .isInstanceOf(IllegalStateException.class);
+        tx(() -> assertThat(entityManager.find(PaymentRefund.class, created.merchantUid()).getStatus())
+                .isEqualTo(RefundStatus.UNKNOWN));
+        respond(created, PaymentStatus.CANCELLED, 10109);
+        reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
+        assertLateRefund(created, OrderStatus.CANCELED);
     }
 
     @Test
@@ -209,7 +308,7 @@ class PaymentReconciliationIntegrationTest {
         assertThatThrownBy(() -> reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE))
                 .isInstanceOf(IllegalStateException.class);
         assertState(created, PaymentStatus.READY, OrderStatus.PENDING, MemberCouponStatus.RESERVED, 100);
-        assertThat(reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, null, 100))
+        assertThat(reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, LATE_AFTER, null, 100))
                 .extracting("merchantUid").containsExactly(created.merchantUid());
     }
 
@@ -319,7 +418,7 @@ class PaymentReconciliationIntegrationTest {
             payment.paid(response(created, PaymentStatus.PAID, 0), com.magambell.server.payment.domain.enums.PaymentCompletionType.WEBHOOK);
             age(payment);
         });
-        assertThat(reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, null, 100)).hasSize(1);
+        assertThat(reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, LATE_AFTER, null, 100)).hasSize(1);
         respond(created, PaymentStatus.PAID, 0);
         reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
         assertState(created, PaymentStatus.PAID, OrderStatus.PAID, MemberCouponStatus.USED, 98);
@@ -336,7 +435,7 @@ class PaymentReconciliationIntegrationTest {
             payment.hookCancel();
             age(payment);
         });
-        assertThat(reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, null, 100)).hasSize(1);
+        assertThat(reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, LATE_AFTER, null, 100)).hasSize(1);
         respond(created, PaymentStatus.CANCELLED, 10109);
         reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
         assertState(created, PaymentStatus.CANCELLED, OrderStatus.CANCELED, MemberCouponStatus.AVAILABLE, 100);
@@ -380,7 +479,7 @@ class PaymentReconciliationIntegrationTest {
     }
 
     @Test
-    @DisplayName("실패·진행 중인 첫 페이지가 남아 있어도 다음 페이지의 결제를 처리한다")
+    @DisplayName("종료하거나 조회에 실패한 첫 페이지가 남아 있어도 다음 페이지의 결제를 처리한다")
     void scansPastUnresolvedEarlierPayments() {
         var waiting = create(coupon.getId());
         var failed = create(null);
@@ -388,10 +487,10 @@ class PaymentReconciliationIntegrationTest {
         respond(waiting, PaymentStatus.READY, 0);
         when(portOnePort.getPaymentById(failed.merchantUid())).thenThrow(new IllegalStateException("조회 실패"));
         respond(success, PaymentStatus.PAID, 0);
-        var scheduler = new PaymentReconciliationScheduler(reconciliationQuery, reconciliation, clock, 30, 5, 1);
+        var scheduler = new PaymentReconciliationScheduler(reconciliationQuery, reconciliation, clock, 30, 5, 120, 1);
         scheduler.reconcilePayments();
         tx(() -> {
-            assertThat(entityManager.find(Order.class, orderId(waiting)).getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.READY);
+            assertThat(entityManager.find(Order.class, orderId(waiting)).getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.FAILED);
             assertThat(entityManager.find(Order.class, orderId(failed)).getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.READY);
             assertThat(entityManager.find(Order.class, orderId(success)).getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
             assertThat(entityManager.find(Goods.class, goods.getId()).getStockQuantity()).isEqualTo(98);
@@ -445,9 +544,9 @@ class PaymentReconciliationIntegrationTest {
             entityManager.createQuery("update PaymentRefund r set r.modifiedAt = :old where r.merchantUid = :uid")
                     .setParameter("old", OLD).setParameter("uid", refund.merchantUid()).executeUpdate();
         });
-        var firstPage = reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, null, 1);
+        var firstPage = reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, LATE_AFTER, null, 1);
         assertThat(firstPage).extracting("merchantUid").containsExactly(old.merchantUid());
-        assertThat(reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, firstPage.getFirst().paymentId(), 100))
+        assertThat(reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, LATE_AFTER, firstPage.getFirst().paymentId(), 100))
                 .extracting("merchantUid").containsExactly(refund.merchantUid());
     }
 
@@ -485,6 +584,28 @@ class PaymentReconciliationIntegrationTest {
     private void confirmRefundAfterPaidQuery(CreateOrderResponseDTO created) {
         when(portOnePort.getPaymentById(created.merchantUid())).thenReturn(response(created, PaymentStatus.PAID, 0),
                 response(created, PaymentStatus.PAID, 0), response(created, PaymentStatus.CANCELLED, created.totalAmount()));
+    }
+
+    private void assertLateRefund(CreateOrderResponseDTO created, OrderStatus orderStatus) {
+        assertState(created, PaymentStatus.CANCELLED, orderStatus, MemberCouponStatus.AVAILABLE, 100);
+        verify(portOnePort, times(1)).cancelPayment(eq(created.merchantUid()), eq(10109), any());
+        tx(() -> {
+            var refund = entityManager.find(PaymentRefund.class, created.merchantUid());
+            assertThat(refund.getStatus()).isEqualTo(RefundStatus.CONFIRMED);
+            assertThat(refund.getRefundedAmount()).isEqualTo(10109);
+        });
+    }
+
+    private void moveTo(LocalDateTime createdAt) {
+        tx(() -> {
+            entityManager.createQuery("update Payment p set p.createdAt = :created, p.modifiedAt = :old")
+                    .setParameter("created", createdAt).setParameter("old", OLD).executeUpdate();
+        });
+    }
+
+    private List<String> targets() {
+        return reconciliationQuery.findTargets(PENDING_BEFORE, RETRY_BEFORE, LATE_AFTER, null, 100).stream()
+                .map(target -> target.merchantUid()).toList();
     }
 
     private void tx(Runnable action) {

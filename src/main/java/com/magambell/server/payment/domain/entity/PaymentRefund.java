@@ -85,6 +85,14 @@ public class PaymentRefund extends BaseTimeEntity {
         confirmedAt = LocalDateTime.now(ZoneOffset.UTC);
     }
 
+    /** 결제 없이 종료한 뒤 늦게 결제된 경우, 실제 환불을 진행할 수 있도록 기록을 다시 연다. */
+    public void reopenForLatePayment() {
+        if (status == RefundStatus.CONFIRMED && refundedAmount == 0) {
+            status = RefundStatus.REQUESTED;
+            confirmedAt = null;
+        }
+    }
+
     public void markUnknown(String failureType) {
         if (status != RefundStatus.CONFIRMED) {
             status = RefundStatus.UNKNOWN;

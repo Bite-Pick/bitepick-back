@@ -68,6 +68,8 @@ public enum ErrorCode {
     INVALID_PAYMENT_STATUS_PAID("결제가 완료되지 않았습니다."),
     INVALID_PAYMENT_STATUS_CANCEL("결제가 취소되지 않았습니다."),
     INVALID_PAYMENT_STATUS_FAILED("결제가 실패하지 않았습니다."),
+    PAYMENT_PROVIDER_ERROR("결제사 요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    LATE_PAYMENT_REFUNDED("이미 종료된 주문이라 결제 금액을 환불했습니다. 다시 주문해 주세요."),
     INVALID_REFUND_REQUEST("환불 요청 정보가 올바르지 않습니다."),
     REFUND_NOT_CONFIRMED("전체 결제 취소가 확인되지 않았습니다. 잠시 후 다시 시도해 주세요."),
     ORDER_CANCELLATION_PENDING("취소 요청을 처리 중인 주문은 승인할 수 없습니다."),

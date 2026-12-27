@@ -1,5 +1,6 @@
 package com.magambell.server.payment.infra;
 
+import com.magambell.server.common.exception.InternalServerException;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.common.exception.NotFoundException;
@@ -10,6 +11,7 @@ import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -22,6 +24,7 @@ import reactor.core.publisher.Mono;
 @Component
 public class PortOneClient implements PortOnePort {
     private static final String BASE_URL = "https://api.portone.io";
+    private static final String PAYMENT_NOT_FOUND_TYPE = "PAYMENT_NOT_FOUND";
 
     private final WebClient webClient;
 
@@ -44,11 +47,7 @@ public class PortOneClient implements PortOnePort {
                 .retrieve()
                 .onStatus(
                         HttpStatusCode::isError,
-                        clientResponse -> clientResponse.bodyToMono(String.class)
-                                .flatMap(errorBody -> {
-                                    errorLog(clientResponse, errorBody);
-                                    return Mono.error(new NotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
-                                })
+                        this::toException
                 )
                 .bodyToMono(PortOnePaymentResponse.class)
                 .block(Duration.ofSeconds(requestTimeoutSeconds));
@@ -71,14 +70,24 @@ public class PortOneClient implements PortOnePort {
                 .retrieve()
                 .onStatus(
                         HttpStatusCode::isError,
-                        clientResponse -> clientResponse.bodyToMono(String.class)
-                                .flatMap(errorBody -> {
-                                    errorLog(clientResponse, errorBody);
-                                    return Mono.error(new NotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
-                                })
+                        this::toException
                 )
                 .bodyToMono(Void.class)
                 .block(Duration.ofSeconds(requestTimeoutSeconds));
+    }
+
+    /** 결제 시도 자체가 없는 경우만 PAYMENT_NOT_FOUND로 구분한다. 인증·장애 등 나머지는 결과를 알 수 없는 오류다. */
+    private Mono<? extends Throwable> toException(final ClientResponse clientResponse) {
+        return clientResponse.bodyToMono(String.class)
+                .defaultIfEmpty("")
+                .map(errorBody -> {
+                    errorLog(clientResponse, errorBody);
+                    if (clientResponse.statusCode().value() == HttpStatus.NOT_FOUND.value()
+                            && errorBody.contains(PAYMENT_NOT_FOUND_TYPE)) {
+                        return new NotFoundException(ErrorCode.PAYMENT_NOT_FOUND);
+                    }
+                    return new InternalServerException(ErrorCode.PAYMENT_PROVIDER_ERROR);
+                });
     }
 
     private void errorLog(final ClientResponse clientResponse, final String errorBody) {

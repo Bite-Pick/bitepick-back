@@ -119,6 +119,12 @@ public class Payment extends BaseTimeEntity {
         this.order.cancelled(PaymentCompletionType.WEBHOOK);
     }
 
+    /** 결제사에서 미결제를 확인한 뒤 주문을 종료한다. */
+    public void closeUnpaid() {
+        this.failReason = "결제 미완료로 주문 종료";
+        failed();
+    }
+
     public void failed() {
         this.paymentStatus = PaymentStatus.FAILED;
         this.order.failed();

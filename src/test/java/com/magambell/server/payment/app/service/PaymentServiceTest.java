@@ -12,6 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.magambell.server.order.app.port.in.OrderCancellationUseCase;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.app.port.in.CouponPaymentUseCase;
 import com.magambell.server.coupon.app.port.in.CouponCancellationUseCase;
@@ -53,6 +54,7 @@ class PaymentServiceTest {
     @Mock private CouponPaymentUseCase couponPaymentUseCase;
     @Mock private CouponCancellationUseCase couponCancellationUseCase;
     @Mock private PaymentRefundUseCase paymentRefundUseCase;
+    @Mock private OrderCancellationUseCase orderCancellationUseCase;
 
     @InjectMocks private PaymentService paymentService;
 

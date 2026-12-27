@@ -45,6 +45,7 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
     @Override
     public List<PaymentReconciliationTargetDTO> findReconciliationTargets(LocalDateTime pendingBefore,
                                                                          LocalDateTime retryBefore,
+                                                                         LocalDateTime latePaymentAfter,
                                                                          Long afterPaymentId, int limit) {
         var refund = QPaymentRefund.paymentRefund;
         var coupon = QMemberCoupon.memberCoupon;
@@ -58,8 +59,15 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
                         .or(coupon.status.eq(MemberCouponStatus.USED)
                                 .and(payment.paymentStatus.eq(PaymentStatus.CANCELLED))))
                 .and(payment.modifiedAt.loe(retryBefore));
+        // 미결제로 종료한 주문은 성공 알림이 누락될 수 있어, 주문 후 일정 시간까지만 늦은 결제를 확인한다.
+        var possibleLatePayment = payment.paymentStatus.in(PaymentStatus.FAILED, PaymentStatus.CANCELLED)
+                .and(payment.createdAt.goe(latePaymentAfter)).and(payment.modifiedAt.loe(retryBefore))
+                .and(payment.paidAt.isNull())
+                .and(JPAExpressions.selectOne().from(refund)
+                        .where(refund.merchantUid.eq(payment.merchantUid), refund.refundedAmount.gt(0)).notExists());
         var conditions = new BooleanBuilder(payment.paymentStatus.eq(PaymentStatus.READY)
-                .and(payment.createdAt.loe(pendingBefore)).or(unresolvedRefund).or(couponMismatch));
+                .and(payment.createdAt.loe(pendingBefore)).or(unresolvedRefund).or(couponMismatch)
+                .or(possibleLatePayment));
         if (afterPaymentId != null) {
             conditions.and(payment.id.gt(afterPaymentId));
         }

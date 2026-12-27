@@ -1,5 +1,6 @@
 package com.magambell.server.payment.app.service;
 
+import com.magambell.server.common.exception.NotFoundException;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.app.port.in.CouponPaymentUseCase;
@@ -63,14 +64,20 @@ public class PaymentReconciliationService implements PaymentReconciliationUseCas
         Payment payment = paymentQueryPort.findByMerchantUidWithLockAndRelations(merchantUid);
         var refund = refundJournal.find(merchantUid);
         if (refund.isPresent()) {
-            // 환불이 확인된 기록은 외부 재취소 없이 내부 변경만 재시도한다.
+            // 환불이 확인된 기록은 외부 재취소 없이 내부 변경만 재시도한다. 결제 없이 취소한 기록은 늦은 결제를 다시 확인한다.
             orderCancellationUseCase.reconcileCancellation(merchantUid, refund.get().rejectReason());
             return;
         }
         if (payment.getPaymentStatus() == PaymentStatus.READY && payment.getCreatedAt().isAfter(pendingBefore)) {
             return;
         }
-        var response = portOnePort.getPaymentById(merchantUid);
+        PortOnePaymentResponse response;
+        try {
+            response = portOnePort.getPaymentById(merchantUid);
+        } catch (NotFoundException e) {
+            reconcileNeverAttempted(payment, e);
+            return;
+        }
         validateResponse(payment, response);
         switch (response.status()) {
             case PAID -> reconcilePaid(payment, response);
@@ -82,8 +89,22 @@ public class PaymentReconciliationService implements PaymentReconciliationUseCas
                 }
             }
             case CANCELLED -> orderCancellationUseCase.reconcileCancellation(merchantUid, null);
-            // 결제 진행 중, 조회 실패, 미지원 상태는 시간 경과만으로 해제하지 않는다.
-            default -> { }
+            // 대기 시간이 지났고 결제사에서도 미결제임을 확인했다. 이후 결제되면 지연 결제로 환불한다.
+            case READY -> {
+                if (payment.getPaymentStatus() == PaymentStatus.READY) {
+                    paymentResultUseCase.closeUnpaid(payment);
+                }
+            }
+        }
+        // 조회 실패와 결제 승인 대기·가상계좌 등 미지원 상태는 예외로 끝나므로 예약을 유지하고 다시 확인한다.
+    }
+
+    /** 결제사에 결제 이력이 없으면 결제창을 열지 않은 주문이다. */
+    private void reconcileNeverAttempted(Payment payment, NotFoundException e) {
+        switch (payment.getPaymentStatus()) {
+            case READY -> paymentResultUseCase.closeUnpaid(payment);
+            case FAILED -> couponPaymentUseCase.releaseFailedPayment(payment.getOrder());
+            default -> throw e;
         }
     }
 

@@ -9,6 +9,7 @@ import com.magambell.server.payment.app.port.out.response.PaymentReconciliationT
 
 public interface PaymentRepositoryCustom {
     List<PaymentReconciliationTargetDTO> findReconciliationTargets(LocalDateTime pendingBefore, LocalDateTime retryBefore,
+                                                                  LocalDateTime latePaymentAfter,
                                                                   Long afterPaymentId, int limit);
 
     Optional<Payment> findByMerchantUidWithLockAndRelations(String merchantUid);

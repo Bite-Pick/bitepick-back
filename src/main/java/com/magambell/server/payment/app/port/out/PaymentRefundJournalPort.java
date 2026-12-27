@@ -12,5 +12,8 @@ public interface PaymentRefundJournalPort {
 
     PaymentRefundDTO confirm(String merchantUid, int refundedAmount);
 
+    /** 환불 없이 종료된 기록만 다시 연다. 실제 환불이 확인된 기록은 변경하지 않는다. */
+    void reopenForLatePayment(String merchantUid);
+
     void markUnknown(String merchantUid, String failureType);
 }

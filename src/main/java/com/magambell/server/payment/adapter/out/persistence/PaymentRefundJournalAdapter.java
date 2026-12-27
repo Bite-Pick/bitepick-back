@@ -38,6 +38,11 @@ public class PaymentRefundJournalAdapter implements PaymentRefundJournalPort {
     }
 
     @Override
+    public void reopenForLatePayment(String merchantUid) {
+        repository.findById(merchantUid).orElseThrow().reopenForLatePayment();
+    }
+
+    @Override
     public void markUnknown(String merchantUid, String failureType) {
         repository.findById(merchantUid).orElseThrow().markUnknown(failureType);
     }

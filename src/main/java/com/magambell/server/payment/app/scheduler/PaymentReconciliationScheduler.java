@@ -22,6 +22,7 @@ public class PaymentReconciliationScheduler {
     private final Clock clock;
     private final int pendingMinutes;
     private final int retryMinutes;
+    private final int latePaymentMinutes;
     private final int batchSize;
     private final AtomicBoolean running = new AtomicBoolean();
 
@@ -30,8 +31,9 @@ public class PaymentReconciliationScheduler {
                                            @Qualifier("couponClock") Clock clock,
                                            @Value("${payment.reconciliation.pending-minutes:30}") int pendingMinutes,
                                            @Value("${payment.reconciliation.retry-minutes:5}") int retryMinutes,
+                                           @Value("${payment.reconciliation.late-payment-minutes:120}") int latePaymentMinutes,
                                            @Value("${payment.reconciliation.batch-size:100}") int batchSize) {
-        if (pendingMinutes < 1 || retryMinutes < 1 || batchSize < 1 || batchSize > 500) {
+        if (pendingMinutes < 1 || retryMinutes < 1 || latePaymentMinutes <= pendingMinutes || batchSize < 1 || batchSize > 500) {
             throw new IllegalArgumentException("결제 재확인 대기 시간과 배치 크기 설정이 올바르지 않습니다.");
         }
         this.queryPort = queryPort;
@@ -39,6 +41,7 @@ public class PaymentReconciliationScheduler {
         this.clock = clock;
         this.pendingMinutes = pendingMinutes;
         this.retryMinutes = retryMinutes;
+        this.latePaymentMinutes = latePaymentMinutes;
         this.batchSize = batchSize;
     }
 
@@ -54,9 +57,11 @@ public class PaymentReconciliationScheduler {
             var auditNow = LocalDateTime.ofInstant(clock.instant(), ZoneId.systemDefault());
             var pendingBefore = auditNow.minusMinutes(pendingMinutes);
             var retryBefore = auditNow.minusMinutes(retryMinutes);
+            var latePaymentAfter = auditNow.minusMinutes(latePaymentMinutes);
             Long afterPaymentId = null;
             while (true) {
-                var targets = queryPort.findTargets(pendingBefore, retryBefore, afterPaymentId, batchSize);
+                var targets = queryPort.findTargets(pendingBefore, retryBefore, latePaymentAfter,
+                        afterPaymentId, batchSize);
                 if (targets.isEmpty()) {
                     break;
                 }

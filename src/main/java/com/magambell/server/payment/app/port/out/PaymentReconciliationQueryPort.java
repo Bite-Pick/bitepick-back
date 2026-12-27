@@ -6,5 +6,6 @@ import java.util.List;
 
 public interface PaymentReconciliationQueryPort {
     List<PaymentReconciliationTargetDTO> findTargets(LocalDateTime pendingBefore, LocalDateTime retryBefore,
+                                                    LocalDateTime latePaymentAfter,
                                                     Long afterPaymentId, int limit);
 }

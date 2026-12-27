@@ -11,6 +11,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
+import com.magambell.server.common.exception.InternalServerException;
+import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.config.JpaAuditingConfig;
 import com.magambell.server.common.config.QuerydslConfig;
 import com.magambell.server.common.exception.CustomException;
@@ -641,18 +643,52 @@ class OrderCouponCreationIntegrationTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    @DisplayName("결제가 아직 진행 중이면 취소를 확정하거나 쿠폰을 해제하지 않는다")
-    void keepsReservationForUnconfirmedPendingCancellation() {
+    @DisplayName("결제 전 취소는 결제사에서 미결제를 확인하면 환불 없이 바로 취소하고 쿠폰을 해제한다")
+    void cancelsUnpaidOrderImmediately() {
         var created = create(coupon.getId());
         allowCancellationLookup();
         when(portOnePort.getPaymentById(created.merchantUid())).thenReturn(response(created, PaymentStatus.READY, 0));
+        orderUseCase.cancelOrder(orderId(created), customer.getId());
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.CANCELED, CouponHistoryType.RESERVATION_RELEASED);
+        assertRefundStatus(created, RefundStatus.CONFIRMED);
+        verify(portOnePort, org.mockito.Mockito.never()).cancelPayment(any(), any(), any());
+        // 취소 직전에 닫힌 결제창의 실패 결과가 뒤늦게 도착해도 취소 상태를 유지한다.
+        respond(created, PaymentStatus.FAILED, created.totalAmount());
+        paymentUseCase.webhook(event(created, PaymentStatus.FAILED));
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.CANCELED, CouponHistoryType.RESERVATION_RELEASED);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("결제창을 열지 않은 주문도 취소하지만 결제사 장애로 확인하지 못하면 예약을 유지한다")
+    void cancelsNeverAttemptedOrderButNotOnProviderFailure() {
+        var created = create(coupon.getId());
+        allowCancellationLookup();
+        when(portOnePort.getPaymentById(created.merchantUid()))
+                .thenThrow(new InternalServerException(ErrorCode.PAYMENT_PROVIDER_ERROR))
+                .thenThrow(new NotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
         assertThatThrownBy(() -> orderUseCase.cancelOrder(orderId(created), customer.getId()))
-                .isInstanceOf(InvalidRequestException.class).extracting("errorCode").isEqualTo("REFUND_NOT_CONFIRMED");
+                .isInstanceOf(InternalServerException.class);
+        assertRefundStatus(created, RefundStatus.UNKNOWN);
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             assertThat(entityManager.find(MemberCoupon.class, coupon.getId()).getStatus()).isEqualTo(MemberCouponStatus.RESERVED);
             assertThat(entityManager.find(Order.class, orderId(created)).getOrderStatus()).isEqualTo(OrderStatus.PENDING);
         });
+        orderUseCase.cancelOrder(orderId(created), customer.getId());
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.CANCELED, CouponHistoryType.RESERVATION_RELEASED);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("결제가 완료된 주문은 결제사에서 이력을 찾지 못해도 환불 없이 취소하지 않는다")
+    void doesNotCancelPaidOrderWithoutRefund() {
+        var created = createPaidOrder();
+        allowCancellationLookup();
+        when(portOnePort.getPaymentById(created.merchantUid())).thenThrow(new NotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
+        assertThatThrownBy(() -> orderUseCase.cancelOrder(orderId(created), customer.getId()))
+                .isInstanceOf(NotFoundException.class);
         assertRefundStatus(created, RefundStatus.UNKNOWN);
+        assertPaidOnce();
     }
 
     @Test

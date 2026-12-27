@@ -1,11 +1,15 @@
 package com.magambell.server.payment.infra;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.magambell.server.common.exception.CustomException;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -44,5 +48,26 @@ class PortOneClientTest {
             request.writeTo(sent, ExchangeStrategies.withDefaults()).block();
             assertThat(sent.getBodyAsString().block()).contains("\"amount\":10109").doesNotContain("cancelAmount");
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"404,PAYMENT_NOT_FOUND,PAYMENT_NOT_FOUND", "404,UNKNOWN,PAYMENT_PROVIDER_ERROR",
+            "401,UNAUTHORIZED,PAYMENT_PROVIDER_ERROR", "500,PAYMENT_NOT_FOUND,PAYMENT_PROVIDER_ERROR",
+            "503,'',PAYMENT_PROVIDER_ERROR"})
+    @DisplayName("결제 이력 없음과 결과를 알 수 없는 오류를 구분한다")
+    void distinguishesMissingPaymentFromProviderFailure(int status, String type, String expected) {
+        var webClient = WebClient.builder().exchangeFunction(request -> {
+            if (request.url().getPath().equals("/login/api-secret")) {
+                return Mono.just(ClientResponse.create(HttpStatus.OK)
+                        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .body("{\"accessToken\":\"test-token\"}").build());
+            }
+            var response = ClientResponse.create(HttpStatus.valueOf(status));
+            return Mono.just((type.isEmpty() ? response : response.body("{\"type\":\"" + type + "\"}")).build());
+        }).build();
+        var client = new PortOneClient(webClient);
+        ReflectionTestUtils.setField(client, "apiSecret", "test-secret");
+        assertThatThrownBy(() -> client.getPaymentById("ORDER_1")).isInstanceOf(CustomException.class)
+                .extracting("errorCode").isEqualTo(expected);
     }
 }
