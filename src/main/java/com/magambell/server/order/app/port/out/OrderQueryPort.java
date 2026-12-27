@@ -1,5 +1,6 @@
 package com.magambell.server.order.app.port.out;
 
+import com.magambell.server.order.app.port.out.response.CompletedOrderDTO;
 import com.magambell.server.order.app.port.out.response.OrderDetailDTO;
 import com.magambell.server.order.app.port.out.response.OrderListDTO;
 import com.magambell.server.order.app.port.out.response.OrderStoreListDTO;
@@ -8,6 +9,7 @@ import com.magambell.server.order.domain.entity.OrderGoods;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 
 public interface OrderQueryPort {
@@ -19,6 +21,9 @@ public interface OrderQueryPort {
                                               Long afterOrderId, int limit);
 
     Order findById(Long orderId);
+
+    /** 완료 시각이 가장 빠른 주문. 완료한 뒤 취소·환불된 주문도 포함한다. */
+    Optional<CompletedOrderDTO> findFirstCompletedOrder(Long customerId);
 
     List<OrderListDTO> getOrderList(Pageable pageable, Long userId);
 

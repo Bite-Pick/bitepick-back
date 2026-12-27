@@ -10,6 +10,10 @@ payment:
   reconciliation:
     enabled: false
 
+reward-code:
+  first-order:
+    enabled: false
+
 spring:
   profiles:
     active: test
