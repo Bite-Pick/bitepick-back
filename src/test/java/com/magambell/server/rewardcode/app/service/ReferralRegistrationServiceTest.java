@@ -2,6 +2,7 @@ package com.magambell.server.rewardcode.app.service;
 
 import static com.magambell.server.coupon.domain.CouponTestFixture.ISSUED_AT;
 import static com.magambell.server.coupon.domain.CouponTestFixture.customer;
+import static com.magambell.server.coupon.domain.CouponTestFixture.terms;
 import static com.magambell.server.coupon.domain.CouponTestFixture.user;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -11,6 +12,18 @@ import com.magambell.server.common.config.JpaAuditingConfig;
 import com.magambell.server.common.config.QuerydslConfig;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.CustomException;
+import com.magambell.server.coupon.adapter.out.persistence.CouponOrderQueryAdapter;
+import com.magambell.server.coupon.adapter.out.persistence.CouponPolicyCommandAdapter;
+import com.magambell.server.coupon.adapter.out.persistence.CouponPolicyQueryAdapter;
+import com.magambell.server.coupon.adapter.out.persistence.MemberCouponCommandAdapter;
+import com.magambell.server.coupon.adapter.out.persistence.MemberCouponQueryAdapter;
+import com.magambell.server.coupon.app.port.in.CouponPolicyUseCase;
+import com.magambell.server.coupon.app.port.in.dto.CouponPolicyDTO;
+import com.magambell.server.coupon.app.port.in.request.CreateCouponPolicyServiceRequest;
+import com.magambell.server.coupon.app.service.CouponPolicyService;
+import com.magambell.server.coupon.app.service.CouponRewardService;
+import com.magambell.server.coupon.domain.entity.MemberCoupon;
+import com.magambell.server.coupon.domain.enums.CouponIssuanceMode;
 import com.magambell.server.rewardcode.adapter.out.persistence.CodeRegistrationCommandAdapter;
 import com.magambell.server.rewardcode.adapter.out.persistence.ReferralQueryAdapter;
 import com.magambell.server.rewardcode.adapter.out.persistence.RewardCodeQueryAdapter;
@@ -19,6 +32,10 @@ import com.magambell.server.rewardcode.domain.entity.CodeRegistration;
 import com.magambell.server.rewardcode.domain.entity.Referral;
 import com.magambell.server.rewardcode.domain.entity.ReferralRewardSetting;
 import com.magambell.server.rewardcode.domain.entity.RewardCode;
+import com.magambell.server.rewardcode.domain.entity.RewardGrant;
+import com.magambell.server.rewardcode.domain.enums.RewardGrantStatus;
+import com.magambell.server.rewardcode.domain.enums.RewardRecipientRole;
+import com.magambell.server.rewardcode.domain.enums.RewardStage;
 import com.magambell.server.rewardcode.domain.value.RewardCodeText;
 import com.magambell.server.user.adapter.out.persistence.UserQueryAdapter;
 import com.magambell.server.user.domain.entity.User;
@@ -50,7 +67,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ActiveProfiles("test")
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({QuerydslConfig.class, JpaAuditingConfig.class, ReferralRegistrationService.class, ReferralQueryAdapter.class,
-        RewardCodeQueryAdapter.class, CodeRegistrationCommandAdapter.class, UserQueryAdapter.class})
+        RewardCodeQueryAdapter.class, CodeRegistrationCommandAdapter.class, UserQueryAdapter.class,
+        CouponPolicyService.class, CouponRewardService.class, CouponPolicyQueryAdapter.class, CouponPolicyCommandAdapter.class,
+        CouponOrderQueryAdapter.class, MemberCouponQueryAdapter.class, MemberCouponCommandAdapter.class})
 class ReferralRegistrationServiceTest {
 
     @Autowired private ReferralRegistrationUseCase registrationUseCase;
@@ -58,11 +77,15 @@ class ReferralRegistrationServiceTest {
     @Autowired private PlatformTransactionManager transactionManager;
     @MockBean(name = "couponClock") private Clock clock;
 
+    @Autowired private CouponPolicyUseCase policyUseCase;
+
     private User inviter;
+    private CouponPolicyDTO policy;
 
     @BeforeEach
     void setUp() {
         when(clock.instant()).thenReturn(ISSUED_AT.toInstant(ZoneOffset.UTC));
+        policy = createPolicy(CouponIssuanceMode.REPEATABLE);
         saveSetting(1, true);
         inviter = save(customer("inviter"));
         savePersonalCode("AAAA2222", inviter);
@@ -70,7 +93,8 @@ class ReferralRegistrationServiceTest {
 
     @AfterEach
     void cleanCommittedFixtures() {
-        tx(() -> List.of("Referral", "CodeRegistration", "RewardCode", "ReferralRewardSetting", "User")
+        tx(() -> List.of("RewardGrant", "Referral", "CodeRegistration", "RewardCode", "ReferralRewardSetting",
+                "CouponHistory", "MemberCoupon", "CouponPolicyVersion", "CouponPolicy", "User")
                 .forEach(name -> entityManager.createQuery("delete from " + name).executeUpdate()));
     }
 
@@ -186,6 +210,7 @@ class ReferralRegistrationServiceTest {
         assertThat(registerTogether(inviter, "BBBB2222", other, "AAAA2222")).isEqualTo(1);
         assertThat(find(Referral.class)).hasSize(1);
         assertThat(find(CodeRegistration.class)).hasSize(1);
+        assertThat(find(MemberCoupon.class)).hasSize(1);
     }
 
     @RepeatedTest(3)
@@ -196,6 +221,93 @@ class ReferralRegistrationServiceTest {
 
         assertThat(registerTogether(friend, "AAAA2222", friend, "BBBB2222")).isEqualTo(1);
         assertThat(find(CodeRegistration.class)).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("등록 단계의 대상에게 1차 쿠폰을 지급하고, 첫 주문 단계는 당시 정책 버전으로 지급 대기를 남긴다")
+    void issuesFirstRewardAndReservesSecondReward() {
+        CouponPolicyDTO second = createPolicy(CouponIssuanceMode.REPEATABLE);
+        second = policyUseCase.revisePolicy(second.policyId(), terms().discountValue(700).build());
+        saveSetting(builder(2).registrationInviterPolicyId(policy.policyId())
+                .registrationRegistrantPolicyId(policy.policyId()).firstOrderInviterPolicyId(second.policyId()).build());
+        User friend = save(customer("friend"));
+
+        register(friend, "AAAA2222");
+        policyUseCase.revisePolicy(second.policyId(), terms().discountValue(900).build());
+
+        assertThat(grants(RewardStage.REGISTRATION)).hasSize(2).allSatisfy(grant -> {
+            assertThat(grant.getStatus()).isEqualTo(RewardGrantStatus.ISSUED);
+            MemberCoupon coupon = entityManager.find(MemberCoupon.class, grant.getMemberCouponId());
+            assertThat(coupon.getUser().getId()).isEqualTo(grant.getRecipientId());
+            assertThat(coupon.getPolicy().getId()).isEqualTo(policy.policyId());
+        });
+        assertThat(grants(RewardStage.REGISTRATION)).extracting(RewardGrant::getRecipientId)
+                .containsExactlyInAnyOrder(inviter.getId(), friend.getId());
+        assertThat(grants(RewardStage.FIRST_ORDER)).singleElement().satisfies(grant -> {
+            assertThat(grant.getStatus()).isEqualTo(RewardGrantStatus.PENDING);
+            assertThat(grant.getRecipientRole()).isEqualTo(RewardRecipientRole.INVITER);
+            assertThat(grant.getCouponPolicyVersionNumber()).isEqualTo(2);
+            assertThat(grant.getMemberCouponId()).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("추천인은 초대한 친구 수만큼 같은 정책의 쿠폰을 받는다")
+    void rewardsInviterForEveryFriend() {
+        for (String name : List.of("first", "second", "third")) {
+            register(save(customer(name)), "AAAA2222");
+        }
+        assertThat(find(MemberCoupon.class)).hasSize(3)
+                .allSatisfy(coupon -> assertThat(coupon.getUser().getId()).isEqualTo(inviter.getId()));
+    }
+
+    @Test
+    @DisplayName("쿠폰을 하나라도 지급할 수 없으면 등록 이력·추천 관계·먼저 발급한 쿠폰을 모두 되돌린다")
+    void rollsBackEverythingWhenRewardFails() {
+        CouponPolicyDTO single = createPolicy(CouponIssuanceMode.SINGLE_PER_MEMBER);
+        CouponPolicyDTO stopped = createPolicy(CouponIssuanceMode.REPEATABLE);
+        policyUseCase.changeIssuanceStatus(stopped.policyId(), false);
+        User friend = save(customer("friend"));
+
+        saveSetting(builder(2).registrationInviterPolicyId(policy.policyId())
+                .registrationRegistrantPolicyId(single.policyId()).build());
+        assertRejected(() -> register(friend, "AAAA2222"), ErrorCode.REWARD_COUPON_POLICY_NOT_REPEATABLE);
+        saveSetting(builder(3).registrationInviterPolicyId(policy.policyId())
+                .firstOrderRegistrantPolicyId(stopped.policyId()).build());
+        assertRejected(() -> register(friend, "AAAA2222"), ErrorCode.COUPON_ISSUANCE_DISABLED);
+
+        assertThat(find(CodeRegistration.class)).isEmpty();
+        assertThat(find(Referral.class)).isEmpty();
+        assertThat(find(RewardGrant.class)).isEmpty();
+        assertThat(find(MemberCoupon.class)).isEmpty();
+    }
+
+    @RepeatedTest(3)
+    @DisplayName("한 추천인의 코드로 두 친구가 동시에 등록해도 각각의 보상을 지급한다")
+    void rewardsConcurrentFriends() throws Exception {
+        saveSetting(builder(2).registrationInviterPolicyId(policy.policyId())
+                .registrationRegistrantPolicyId(createPolicy(CouponIssuanceMode.REPEATABLE).policyId()).build());
+
+        assertThat(registerTogether(save(customer("first")), "AAAA2222", save(customer("second")), "AAAA2222"))
+                .isEqualTo(2);
+        assertThat(find(MemberCoupon.class)).hasSize(4);
+        assertThat(grants(RewardStage.REGISTRATION)).hasSize(4);
+    }
+
+    private List<RewardGrant> grants(RewardStage stage) {
+        return find(RewardGrant.class).stream().filter(grant -> grant.getStage() == stage).toList();
+    }
+
+    private CouponPolicyDTO createPolicy(CouponIssuanceMode mode) {
+        return policyUseCase.createPolicy(new CreateCouponPolicyServiceRequest(mode, terms().build()));
+    }
+
+    private ReferralRewardSetting.ReferralRewardSettingBuilder builder(int version) {
+        return ReferralRewardSetting.builder().versionNumber(version).enabled(true);
+    }
+
+    private void saveSetting(ReferralRewardSetting setting) {
+        tx(() -> entityManager.persist(setting));
     }
 
     private long registerTogether(User first, String firstCode, User second, String secondCode) throws Exception {
@@ -239,7 +351,7 @@ class ReferralRegistrationServiceTest {
 
     private void saveSetting(int version, boolean enabled) {
         tx(() -> entityManager.persist(ReferralRewardSetting.builder().versionNumber(version).enabled(enabled)
-                .registrationInviterPolicyId(1L).build()));
+                .registrationInviterPolicyId(policy.policyId()).build()));
     }
 
     private <T> List<T> find(Class<T> type) {
