@@ -157,4 +157,18 @@ public class MemberCoupon extends BaseTimeEntity {
         }
         return policyVersion.getTerms().calculateDiscount(orderAmount);
     }
+
+    public CouponDiscountResult reserveForOrder(Long orderId, int orderAmount, LocalDateTime now) {
+        if (orderId == null || orderId <= 0 || now == null) {
+            throw new InvalidRequestException(ErrorCode.INVALID_COUPON_RESERVATION);
+        }
+        if (reservedOrderId != null) {
+            throw new InvalidRequestException(ErrorCode.COUPON_NOT_AVAILABLE);
+        }
+        CouponDiscountResult amounts = quoteForOrder(orderAmount, now);
+        status = MemberCouponStatus.RESERVED;
+        reservedOrderId = orderId;
+        histories.add(CouponHistory.reserved(this, orderId, now));
+        return amounts;
+    }
 }

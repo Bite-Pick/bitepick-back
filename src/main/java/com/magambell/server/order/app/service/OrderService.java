@@ -6,6 +6,8 @@ import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.common.exception.NotFoundException;
 import com.magambell.server.common.exception.UnauthorizedException;
+import com.magambell.server.coupon.app.port.in.CouponReservationUseCase;
+import com.magambell.server.coupon.domain.value.CouponOrderAmount;
 import com.magambell.server.goods.app.port.out.GoodsQueryPort;
 import com.magambell.server.goods.domain.entity.Goods;
 import com.magambell.server.notification.app.port.in.NotificationUseCase;
@@ -78,21 +80,29 @@ public class OrderService implements OrderUseCase {
     private final StoreQueryPort storeQueryPort;
     private final PortOnePort portOnePort;
     private final NotificationUseCase notificationUseCase;
+    private final CouponReservationUseCase couponReservationUseCase;
 
     @Transactional
     @Override
     public CreateOrderResponseDTO createOrder(final CreateOrderServiceRequest request, final Long userId,
                                               final LocalDateTime now) {
+        if (request == null || now == null) {
+            throw new InvalidRequestException(ErrorCode.INVALID_ORDER_REQUEST);
+        }
         User user = userQueryPort.findById(userId);
         Goods goods = goodsQueryPort.findById(request.goodsId());
 
-        validateOrderRequest(request, goods, now);
+        int totalPrice = validateOrderRequest(request, goods, now);
 
-        Order order = orderCommandPort.createOrder(request.toDTO(user, goods));
+        Order order = orderCommandPort.createOrder(request.toDTO(user, goods, totalPrice));
+        if (request.memberCouponId() != null) {
+            var reservedCoupon = couponReservationUseCase.reserveCoupon(request.memberCouponId(), order);
+            order.applyReservedCoupon(reservedCoupon.memberCoupon(), reservedCoupon.amounts());
+        }
 
         Payment payment = paymentCommandPort.createReadyPayment(
                 new CreatePaymentDTO(order,
-                        request.totalPrice(),
+                        order.getPaymentAmount(),
                         READY)
         );
 
@@ -316,9 +326,10 @@ public class OrderService implements OrderUseCase {
         });
     }
 
-    private void validateOrderRequest(final CreateOrderServiceRequest request, final Goods goods,
+    private int validateOrderRequest(final CreateOrderServiceRequest request, final Goods goods,
                                       final LocalDateTime now) {
-        if (request.totalPrice() != goods.getSalePrice() * request.quantity()) {
+        int totalPrice = CouponOrderAmount.from(goods.getSalePrice(), request.quantity()).value();
+        if (request.totalPrice() != totalPrice) {
             throw new InvalidRequestException(ErrorCode.INVALID_TOTAL_PRICE);
         }
 
@@ -344,6 +355,7 @@ public class OrderService implements OrderUseCase {
         if (!request.pickupTime().isAfter(now)) {
             throw new InvalidRequestException(ErrorCode.INVALID_NOW_TIME_PICKUP_TIME);
         }
+        return totalPrice;
     }
 
     private void validateApproveOrder(final User user, final Order order, final LocalDateTime now) {
