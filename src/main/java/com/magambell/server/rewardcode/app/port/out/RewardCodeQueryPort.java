@@ -8,5 +8,7 @@ public interface RewardCodeQueryPort {
 
     Optional<RewardCode> findPersonalCode(Long ownerId);
 
+    RewardCode findByCode(RewardCodeText code);
+
     boolean exists(RewardCodeText code);
 }

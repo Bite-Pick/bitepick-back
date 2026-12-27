@@ -1,5 +1,6 @@
 package com.magambell.server.user.domain.repository;
 
+import com.magambell.server.user.domain.enums.UserRole;
 import com.magambell.server.user.domain.enums.UserStatus;
 import com.magambell.server.user.domain.entity.User;
 import jakarta.persistence.LockModeType;
@@ -12,6 +13,10 @@ public interface UserRepository extends JpaRepository<User, Long>, UserRepositor
     boolean existsByEmailAndUserStatus(String email, UserStatus userStatus);
 
     Optional<User> findByEmailAndPasswordAndUserStatus(String email, String password, UserStatus userStatus);
+
+    boolean existsByIdAndUserRoleAndUserStatus(Long userId, UserRole userRole, UserStatus userStatus);
+
+    boolean existsByEmailAndUserRoleAndIdNot(String email, UserRole userRole, Long userId);
 
     boolean existsByNickNameAndUserStatus(String nickName, UserStatus userStatus);
 

@@ -8,5 +8,7 @@ public interface RewardCodeRepository extends JpaRepository<RewardCode, Long> {
 
     Optional<RewardCode> findByOwnerId(Long ownerId);
 
+    Optional<RewardCode> findByCode(String code);
+
     boolean existsByCode(String code);
 }
