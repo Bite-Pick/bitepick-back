@@ -78,7 +78,8 @@ public class OrderCancellationService implements OrderCancellationUseCase {
 
     @Override
     public void rejectBySystem(Long orderId) {
-        var order = lockPayment(orderQueryPort.findWithAllById(orderId)).getOrder();
+        // 결제 이후 고객이 탈퇴하거나 매장 승인이 해제돼도 환불해야 하므로 회원·매장 상태로 거르지 않는다.
+        var order = lockPayment(orderQueryPort.findById(orderId)).getOrder();
         // 스케줄러가 조회한 이후 다른 요청에서 승인·취소·거절됐을 수 있다.
         if (order.getOrderStatus() != OrderStatus.PAID) {
             return;

@@ -61,6 +61,8 @@ import com.magambell.server.goods.app.port.in.dto.RegisterGoodsDTO;
 import com.magambell.server.goods.domain.entity.Goods;
 import com.magambell.server.notification.app.port.in.NotificationUseCase;
 import com.magambell.server.order.adapter.out.persistence.OrderCommandAdapter;
+import com.magambell.server.order.adapter.out.persistence.OrderQueryAdapter;
+import com.magambell.server.order.domain.repository.OrderRepository;
 import com.magambell.server.order.app.port.in.OrderUseCase;
 import com.magambell.server.order.app.port.in.request.CreateOrderServiceRequest;
 import com.magambell.server.order.app.port.out.OrderQueryPort;
@@ -81,6 +83,7 @@ import com.magambell.server.user.domain.entity.User;
 import com.magambell.server.user.domain.enums.UserRole;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -93,6 +96,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -125,6 +129,7 @@ class OrderCouponCreationIntegrationTest {
     @Autowired private PaymentCompleteUseCase paymentCompleteUseCase;
     @SpyBean private PaymentCommandAdapter paymentCommandAdapter;
     @MockBean private OrderQueryPort orderQueryPort;
+    @Autowired private OrderRepository orderRepository;
     @SpyBean private StockService stockService;
     @MockBean private StoreQueryPort storeQueryPort;
     @MockBean private PortOnePort portOnePort;
@@ -713,6 +718,28 @@ class OrderCouponCreationIntegrationTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"update User u set u.userStatus = 'WITHDRAWN' where u.userRole = 'CUSTOMER'",
+            "update Store s set s.approved = 'WAITING'"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("결제 후 고객이 탈퇴하거나 매장 승인이 해제돼도 시스템 거절 시 환불하고 쿠폰과 재고를 복구한다")
+    void rejectsPaidOrderAfterCustomerOrStoreBecomesInactive(String statusChange) {
+        var created = createPaidOrder();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                entityManager.createQuery(statusChange).executeUpdate());
+        // 상태 조건은 조회 쿼리에 있으므로 실제 어댑터로 검증한다.
+        var adapter = new OrderQueryAdapter(orderRepository);
+        when(orderQueryPort.findById(anyLong())).thenAnswer(i -> adapter.findById(i.getArgument(0)));
+        when(orderQueryPort.findWithAllById(anyLong())).thenAnswer(i -> adapter.findWithAllById(i.getArgument(0)));
+        when(orderQueryPort.findByAutoRejectProcessedOrders(any(), any())).thenAnswer(i ->
+                adapter.findByAutoRejectProcessedOrders(i.getArgument(0), i.getArgument(1)));
+        when(portOnePort.getPaymentById(created.merchantUid())).thenReturn(response(created, PaymentStatus.PAID, 0),
+                response(created, PaymentStatus.CANCELLED, 10109));
+        orderUseCase.autoRejectOrdersAfter(LocalDateTime.now().plusDays(1), ISSUED_AT.plusHours(1));
+        verify(portOnePort).cancelPayment(created.merchantUid(), 10109, "시스템 주문 취소");
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.REJECTED, CouponHistoryType.RESTORED);
+    }
+
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @DisplayName("고객 취소와 외부 취소 웹훅이 동시에 도착해도 복구는 한 번만 수행한다")
@@ -755,6 +782,8 @@ class OrderCouponCreationIntegrationTest {
     }
 
     private void allowCancellationLookup() {
+        when(orderQueryPort.findById(anyLong()))
+                .thenAnswer(invocation -> entityManager.find(Order.class, invocation.getArgument(0, Long.class)));
         when(orderQueryPort.findWithAllById(anyLong()))
                 .thenAnswer(invocation -> entityManager.find(Order.class, invocation.getArgument(0, Long.class)));
         when(orderQueryPort.findOwnerWithAllById(anyLong()))
