@@ -189,6 +189,21 @@ public class Goods extends BaseTimeEntity {
         }
     }
 
+    /**
+     * 픽업 시각이 판매 시간대에 포함되는지 확인한다.
+     * 판매 날짜는 판매 시작 시 다시 맞춰지므로 시각만 비교하고, 종료가 시작보다 이르면 자정을 넘는 시간대로 본다.
+     */
+    public boolean isPickupTimeAvailable(final LocalDateTime pickupTime) {
+        LocalTime pickup = pickupTime.toLocalTime();
+        LocalTime start = this.startTime.toLocalTime();
+        LocalTime end = this.endTime.toLocalTime();
+
+        if (end.isBefore(start)) {
+            return !pickup.isBefore(start) || !pickup.isAfter(end);
+        }
+        return !pickup.isBefore(start) && !pickup.isAfter(end);
+    }
+
     private void validateTime(final LocalDateTime start, final LocalDateTime end) {
         if (!start.isBefore(end)) {
             throw new InvalidRequestException(ErrorCode.TIME_VALID);

@@ -115,8 +115,7 @@ public class PaymentReconciliationService implements PaymentReconciliationUseCas
             var store = goods.getStore();
             return goods.getSaleStatus() == SaleStatus.ON && store.getApproved() == Approved.APPROVED
                     && store.getUser().getUserStatus() == UserStatus.ACTIVE
-                    && !order.getPickupTime().isBefore(goods.getStartTime())
-                    && !order.getPickupTime().isAfter(goods.getEndTime());
+                    && goods.isPickupTimeAvailable(order.getPickupTime());
         });
     }
 

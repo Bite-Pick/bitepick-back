@@ -240,6 +240,21 @@ class PaymentReconciliationIntegrationTest {
     }
 
     @Test
+    @DisplayName("자정을 넘는 판매 시간이거나 판매 날짜가 달라져도 주문 생성에서 허용한 픽업 시간이면 환불하지 않는다")
+    void confirmsDelayedSuccessWithSameTimeRuleAsOrderCreation() {
+        var created = create(coupon.getId());
+        // 판매를 켜면 시작·종료가 같은 날짜로 맞춰져 자정을 넘는 상품은 종료 일시가 시작 일시보다 앞선다.
+        tx(() -> entityManager.createQuery("update Goods g set g.startTime = :start, g.endTime = :end where g.id = :id")
+                .setParameter("start", ISSUED_AT.plusDays(1))
+                .setParameter("end", ISSUED_AT.plusDays(1).minusHours(1))
+                .setParameter("id", goods.getId()).executeUpdate());
+        respond(created, PaymentStatus.PAID, 0);
+        reconciliation.reconcile(created.merchantUid(), PENDING_BEFORE);
+        assertState(created, PaymentStatus.PAID, OrderStatus.PAID, MemberCouponStatus.USED, 98);
+        verify(portOnePort, never()).cancelPayment(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("늦은 결제 성공에 필요한 재고가 부족하면 주문을 진행하지 않고 환불한다")
     void refundsWhenStockIsInsufficient() {
         var created = create(coupon.getId());

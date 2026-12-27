@@ -20,7 +20,6 @@ import com.magambell.server.order.app.port.in.request.RejectOrderServiceRequest;
 import com.magambell.server.order.app.port.out.OrderCommandPort;
 import com.magambell.server.order.app.port.out.OrderQueryPort;
 import com.magambell.server.order.app.port.out.response.CreateOrderResponseDTO;
-import java.time.LocalTime;
 import com.magambell.server.order.app.port.out.response.OrderDetailDTO;
 import com.magambell.server.order.app.port.out.response.OrderListDTO;
 import com.magambell.server.order.app.port.out.response.OrderStoreSalesSummaryDTO;
@@ -210,22 +209,7 @@ public class OrderService implements OrderUseCase {
             throw new InvalidRequestException(ErrorCode.INVALID_TOTAL_PRICE);
         }
 
-        // 픽업 시간의 시간 부분만 추출하여 상품의 판매 시간대와 비교
-        LocalTime pickupLocalTime = request.pickupTime().toLocalTime();
-        LocalTime goodsStartTime = goods.getStartTime().toLocalTime();
-        LocalTime goodsEndTime = goods.getEndTime().toLocalTime();
-        
-        // 자정을 넘는 시간대 처리 (예: 23:00 ~ 02:00)
-        boolean isValidTime;
-        if (goodsEndTime.isBefore(goodsStartTime)) {
-            // 자정을 넘는 경우: 시작 시간 이후이거나 종료 시간 이전이면 유효
-            isValidTime = !pickupLocalTime.isBefore(goodsStartTime) || !pickupLocalTime.isAfter(goodsEndTime);
-        } else {
-            // 일반적인 경우: 시작과 종료 사이에 있어야 함
-            isValidTime = !pickupLocalTime.isBefore(goodsStartTime) && !pickupLocalTime.isAfter(goodsEndTime);
-        }
-        
-        if (!isValidTime) {
+        if (!goods.isPickupTimeAvailable(request.pickupTime())) {
             throw new InvalidRequestException(ErrorCode.INVALID_PICKUP_TIME);
         }
 
