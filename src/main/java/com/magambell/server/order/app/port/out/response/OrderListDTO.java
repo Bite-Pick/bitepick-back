@@ -3,6 +3,7 @@ package com.magambell.server.order.app.port.out.response;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonGetter;
 import com.magambell.server.order.domain.enums.OrderStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -28,7 +29,13 @@ public record OrderListDTO(
         LocalDateTime pickupTime,
         String address,
         Integer discount,
-        Boolean isReviewWritten
+        Boolean isReviewWritten,
+        @Schema(description = "쿠폰 할인 전 상품 주문 금액")
+        Integer totalPrice,
+        @Schema(description = "쿠폰 할인액. 쿠폰을 사용하지 않았으면 0")
+        Integer couponDiscountAmount,
+        @Schema(description = "쿠폰 할인 후 고객 결제 금액")
+        Integer paymentAmount
 ) {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 

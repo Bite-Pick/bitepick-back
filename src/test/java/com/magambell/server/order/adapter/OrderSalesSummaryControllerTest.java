@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
+import com.magambell.server.payment.app.port.out.response.SalesAmountDetailDTO;
 import com.magambell.server.common.Response;
 import com.magambell.server.common.security.CustomUserDetails;
 import com.magambell.server.order.adapter.out.persistence.OrderStoreSalesSummaryResponse;
@@ -54,7 +55,9 @@ class OrderSalesSummaryControllerTest {
                             3L,
                             calculatedAt.toLocalDate().withDayOfMonth(1),
                             firstSoldAt,
-                            calculatedAt
+                            calculatedAt,
+                            new SalesAmountDetailDTO(90_000L, 3_000L, 2_000L, 1_000L),
+                            SalesAmountDetailDTO.EMPTY
                     );
                 });
 
@@ -67,6 +70,8 @@ class OrderSalesSummaryControllerTest {
         assertThat(data.totalAmount()).isEqualTo(87_000L);
         assertThat(data.totalOrderCount()).isEqualTo(10L);
         assertThat(data.monthlyAmount()).isEqualTo(30_000L);
+        assertThat(data.totalDetail()).isEqualTo(new SalesAmountDetailDTO(90_000L, 3_000L, 2_000L, 1_000L));
+        assertThat(data.monthlyDetail()).isEqualTo(SalesAmountDetailDTO.EMPTY);
         assertThat(data.monthlyOrderCount()).isEqualTo(3L);
         assertThat(data.monthStartDate()).isEqualTo(data.calculatedAt().toLocalDate().withDayOfMonth(1));
         assertThat(data.firstSoldAt()).isEqualTo(firstSoldAt);

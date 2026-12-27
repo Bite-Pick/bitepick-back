@@ -138,7 +138,9 @@ public class OrderService implements OrderUseCase {
                 summary.monthlyOrderCount(),
                 monthStartDate,
                 summary.firstSoldAt(),
-                calculatedAt
+                calculatedAt,
+                summary.totalDetail(),
+                summary.monthlyDetail()
         );
     }
 

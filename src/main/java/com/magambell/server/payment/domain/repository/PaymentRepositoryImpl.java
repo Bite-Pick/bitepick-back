@@ -9,6 +9,7 @@ import static com.magambell.server.stock.domain.entity.QStock.stock;
 import static com.magambell.server.store.domain.entity.QStore.store;
 import static com.magambell.server.user.domain.entity.QUser.user;
 
+import com.magambell.server.payment.app.port.out.response.SalesAmountDetailDTO;
 import com.magambell.server.payment.app.port.out.response.StoreSalesSummaryDTO;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.payment.domain.entity.Payment;
@@ -108,6 +109,10 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
     public StoreSalesSummaryDTO getStoreSalesSummary(final Long storeId, final LocalDateTime monthStartAt,
                                                      final LocalDateTime calculatedAt) {
         NumberExpression<Long> amountSum = payment.amount.castToNum(Long.class).sum();
+        NumberExpression<Long> orderAmountSum = order.totalPrice.castToNum(Long.class).sum();
+        NumberExpression<Long> discountSum = order.couponDiscountAmount.castToNum(Long.class).sum();
+        NumberExpression<Long> platformSum = order.platformDiscountAmount.castToNum(Long.class).sum();
+        NumberExpression<Long> storeSum = order.storeDiscountAmount.castToNum(Long.class).sum();
         NumberExpression<Long> orderCount = payment.id.count();
         DateTimeExpression<LocalDateTime> firstSoldAt = payment.paidAt.min();
 
@@ -115,7 +120,8 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
                 .select(
                         amountSum,
                         orderCount,
-                        firstSoldAt
+                        firstSoldAt,
+                        orderAmountSum, discountSum, platformSum, storeSum
                 )
                 .from(payment)
                 .join(payment.order, order)
@@ -123,7 +129,7 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
                 .fetchOne();
 
         Tuple monthlyResult = queryFactory
-                .select(amountSum, orderCount)
+                .select(amountSum, orderCount, orderAmountSum, discountSum, platformSum, storeSum)
                 .from(payment)
                 .join(payment.order, order)
                 .where(
@@ -141,7 +147,11 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
                 valueOrZero(totalResult.get(orderCount)),
                 valueOrZero(monthlyResult.get(amountSum)),
                 valueOrZero(monthlyResult.get(orderCount)),
-                totalResult.get(firstSoldAt)
+                totalResult.get(firstSoldAt),
+                new SalesAmountDetailDTO(valueOrZero(totalResult.get(orderAmountSum)), valueOrZero(totalResult.get(discountSum)),
+                        valueOrZero(totalResult.get(platformSum)), valueOrZero(totalResult.get(storeSum))),
+                new SalesAmountDetailDTO(valueOrZero(monthlyResult.get(orderAmountSum)), valueOrZero(monthlyResult.get(discountSum)),
+                        valueOrZero(monthlyResult.get(platformSum)), valueOrZero(monthlyResult.get(storeSum)))
         );
     }
 
@@ -162,7 +172,8 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
     }
 
     private StoreSalesSummaryDTO emptySalesSummary() {
-        return new StoreSalesSummaryDTO(0L, 0L, 0L, 0L, null);
+        return new StoreSalesSummaryDTO(0L, 0L, 0L, 0L, null,
+                SalesAmountDetailDTO.EMPTY, SalesAmountDetailDTO.EMPTY);
     }
 
     private Long valueOrZero(final Long value) {

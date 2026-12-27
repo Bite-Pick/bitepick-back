@@ -7,6 +7,8 @@ public record StoreSalesSummaryDTO(
         Long totalOrderCount,
         Long monthlyAmount,
         Long monthlyOrderCount,
-        LocalDateTime firstSoldAt
+        LocalDateTime firstSoldAt,
+        SalesAmountDetailDTO totalDetail,
+        SalesAmountDetailDTO monthlyDetail
 ) {
 }

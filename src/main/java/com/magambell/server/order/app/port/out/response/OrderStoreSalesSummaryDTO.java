@@ -1,5 +1,6 @@
 package com.magambell.server.order.app.port.out.response;
 
+import com.magambell.server.payment.app.port.out.response.SalesAmountDetailDTO;
 import com.magambell.server.order.adapter.out.persistence.OrderStoreSalesSummaryResponse;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -11,7 +12,9 @@ public record OrderStoreSalesSummaryDTO(
         Long monthlyOrderCount,
         LocalDate monthStartDate,
         LocalDateTime firstSoldAt,
-        LocalDateTime calculatedAt
+        LocalDateTime calculatedAt,
+        SalesAmountDetailDTO totalDetail,
+        SalesAmountDetailDTO monthlyDetail
 ) {
 
     public OrderStoreSalesSummaryResponse toResponse() {
@@ -22,7 +25,9 @@ public record OrderStoreSalesSummaryDTO(
                 monthlyOrderCount,
                 monthStartDate,
                 firstSoldAt,
-                calculatedAt
+                calculatedAt,
+                totalDetail,
+                monthlyDetail
         );
     }
 }
