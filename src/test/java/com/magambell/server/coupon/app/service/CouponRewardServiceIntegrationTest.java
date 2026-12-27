@@ -15,6 +15,7 @@ import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.adapter.out.persistence.CouponOrderQueryAdapter;
 import com.magambell.server.coupon.adapter.out.persistence.CouponPolicyCommandAdapter;
 import com.magambell.server.coupon.adapter.out.persistence.CouponPolicyQueryAdapter;
+import com.magambell.server.coupon.adapter.out.persistence.CouponReservationQueryAdapter;
 import com.magambell.server.coupon.adapter.out.persistence.MemberCouponCommandAdapter;
 import com.magambell.server.coupon.adapter.out.persistence.MemberCouponQueryAdapter;
 import com.magambell.server.coupon.app.port.in.CouponPolicyUseCase;
@@ -49,6 +50,7 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 @Import({QuerydslConfig.class, JpaAuditingConfig.class, CouponPolicyService.class, CouponRewardService.class,
         CouponPolicyQueryAdapter.class, CouponPolicyCommandAdapter.class, CouponOrderQueryAdapter.class,
+        CouponReservationQueryAdapter.class,
         MemberCouponQueryAdapter.class, MemberCouponCommandAdapter.class, UserQueryAdapter.class})
 class CouponRewardServiceIntegrationTest {
 

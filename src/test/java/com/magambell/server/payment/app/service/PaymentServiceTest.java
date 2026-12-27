@@ -32,6 +32,7 @@ import com.magambell.server.payment.domain.entity.Payment;
 import com.magambell.server.payment.domain.enums.PaymentCompletionType;
 import com.magambell.server.payment.domain.enums.PaymentStatus;
 import com.magambell.server.payment.infra.PortOnePaymentResponse;
+import com.magambell.server.rewardcode.app.port.in.RewardRevocationUseCase;
 import com.magambell.server.stock.app.port.in.StockUseCase;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -53,6 +54,7 @@ class PaymentServiceTest {
     @Mock private PaymentCompleteUseCase paymentCompleteUseCase;
     @Mock private CouponPaymentUseCase couponPaymentUseCase;
     @Mock private CouponCancellationUseCase couponCancellationUseCase;
+    @Mock private RewardRevocationUseCase rewardRevocationUseCase;
     @Mock private PaymentRefundUseCase paymentRefundUseCase;
     @Mock private OrderCancellationUseCase orderCancellationUseCase;
 

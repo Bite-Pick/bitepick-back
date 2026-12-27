@@ -27,6 +27,11 @@ public class RewardGrantQueryAdapter implements RewardGrantQueryPort {
     }
 
     @Override
+    public List<RewardGrant> findBySourceOrder(Long orderId) {
+        return grantRepository.findBySourceOrderId(orderId);
+    }
+
+    @Override
     public void lockAndRefresh(List<RewardGrant> grants) {
         grants.stream().sorted(Comparator.comparing(RewardGrant::getId))
                 .forEach(grant -> entityManager.refresh(grant, LockModeType.PESSIMISTIC_WRITE));

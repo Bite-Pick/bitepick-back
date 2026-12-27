@@ -44,13 +44,14 @@ public class MemberCouponRepositoryImpl implements MemberCouponRepositoryCustom 
 
     private BooleanExpression statusCondition(MemberCouponStatus status, LocalDateTime now) {
         if (status == null) {
-            return null;
+            // 회수한 쿠폰은 REVOKED로 명시해 조회할 때만 제공한다.
+            return memberCoupon.status.ne(MemberCouponStatus.REVOKED);
         }
         return switch (status) {
             case AVAILABLE -> memberCoupon.status.eq(MemberCouponStatus.AVAILABLE).and(memberCoupon.expiresAt.gt(now));
             case EXPIRED -> memberCoupon.status.eq(MemberCouponStatus.EXPIRED)
                     .or(memberCoupon.status.eq(MemberCouponStatus.AVAILABLE).and(memberCoupon.expiresAt.loe(now)));
-            case RESERVED, USED -> memberCoupon.status.eq(status);
+            case RESERVED, USED, REVOKED -> memberCoupon.status.eq(status);
         };
     }
 

@@ -27,6 +27,7 @@ import com.magambell.server.payment.app.service.PaymentRefundService;
 import com.magambell.server.payment.adapter.out.persistence.PaymentRefundJournalAdapter;
 import com.magambell.server.payment.domain.entity.PaymentRefund;
 import com.magambell.server.coupon.app.service.CouponCancellationService;
+import com.magambell.server.rewardcode.app.port.in.RewardRevocationUseCase;
 import com.magambell.server.stock.app.service.StockService;
 import com.magambell.server.stock.adapter.out.persistence.StockQueryAdapter;
 import com.magambell.server.stock.adapter.out.persistence.StockCommandAdapter;
@@ -131,6 +132,7 @@ class PaymentReconciliationIntegrationTest {
     @Autowired private PaymentReconciliationUseCase reconciliation;
     @Autowired private PaymentReconciliationQueryPort reconciliationQuery;
     @Autowired private StockService stockService;
+    @MockBean private RewardRevocationUseCase rewardRevocationUseCase;
     @MockBean private OrderQueryPort orderQueryPort;
     @MockBean private StoreQueryPort storeQueryPort;
     @MockBean private PortOnePort portOnePort;

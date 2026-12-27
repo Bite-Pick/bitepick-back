@@ -12,15 +12,19 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
 import com.magambell.server.coupon.app.port.in.CouponPolicyUseCase;
+import com.magambell.server.coupon.app.port.in.CouponQueryUseCase;
 import com.magambell.server.coupon.app.port.in.dto.CouponPolicyDTO;
 import com.magambell.server.coupon.app.port.in.request.CreateCouponPolicyServiceRequest;
+import com.magambell.server.coupon.app.port.in.request.MemberCouponListServiceRequest;
 import com.magambell.server.coupon.domain.entity.MemberCoupon;
 import com.magambell.server.coupon.domain.enums.CouponIssuanceMode;
+import com.magambell.server.coupon.domain.enums.MemberCouponStatus;
 import com.magambell.server.goods.app.port.in.dto.RegisterGoodsDTO;
 import com.magambell.server.goods.domain.entity.Goods;
 import com.magambell.server.notification.app.port.in.NotificationUseCase;
 import com.magambell.server.order.app.port.in.OrderUseCase;
 import com.magambell.server.order.app.port.in.dto.CreateOrderDTO;
+import com.magambell.server.order.app.port.in.request.CreateOrderServiceRequest;
 import com.magambell.server.order.domain.entity.Order;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.payment.app.port.in.PaymentUseCase;
@@ -78,6 +82,7 @@ class FirstOrderRewardIntegrationTest {
     @Autowired private OrderUseCase orderUseCase;
     @Autowired private PaymentUseCase paymentUseCase;
     @Autowired private CouponPolicyUseCase policyUseCase;
+    @Autowired private CouponQueryUseCase couponQueryUseCase;
     @Autowired private PersonalRewardCodeUseCase personalRewardCodeUseCase;
     @Autowired private SignupRewardUseCase signupRewardUseCase;
     @Autowired private FirstOrderRewardUseCase firstOrderRewardUseCase;
@@ -246,6 +251,78 @@ class FirstOrderRewardIntegrationTest {
         assertThat(grants()).extracting(RewardGrant::getStatus).containsOnly(RewardGrantStatus.ISSUED);
     }
 
+    @Test
+    @DisplayName("첫 완료 주문이 환불되면 양쪽 2차 쿠폰을 회수하고, 다음 주문을 완료해도 다시 지급하지 않는다")
+    void revokesRewardsWhenSourceOrderIsRefunded() {
+        Order first = acceptedOrder(friend);
+        complete(first);
+
+        refundExternally(first);
+        refundExternally(first);
+        complete(acceptedOrder(friend));
+
+        assertThat(grants()).extracting(RewardGrant::getStatus).containsOnly(RewardGrantStatus.REVOKED);
+        assertThat(grants()).allSatisfy(grant -> assertThat(couponStatus(grant)).isEqualTo(MemberCouponStatus.REVOKED));
+        assertThat(count("MemberCoupon")).isEqualTo(2);
+        assertThat(couponQueryUseCase.getMemberCoupons(new MemberCouponListServiceRequest(1, 10, null), friend.getId())
+                .coupons()).isEmpty();
+        assertThat(couponQueryUseCase.getMemberCoupons(
+                new MemberCouponListServiceRequest(1, 10, MemberCouponStatus.REVOKED), friend.getId()).coupons()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("근거 주문이 아닌 주문의 환불은 2차 쿠폰에 영향을 주지 않는다")
+    void keepsRewardsWhenOtherOrderIsRefunded() {
+        complete(acceptedOrder(friend));
+        Order second = acceptedOrder(friend);
+        complete(second);
+
+        refundExternally(second);
+
+        assertThat(grants()).extracting(RewardGrant::getStatus).containsOnly(RewardGrantStatus.ISSUED);
+        assertThat(grants()).allSatisfy(grant -> assertThat(couponStatus(grant)).isEqualTo(MemberCouponStatus.AVAILABLE));
+    }
+
+    @Test
+    @DisplayName("이미 주문에 사용한 2차 쿠폰은 그 주문의 할인을 유지하고, 그 주문이 취소될 때 회수한다")
+    void revokesUsedCouponWhenItsOrderIsCanceled() {
+        Order first = acceptedOrder(friend);
+        complete(first);
+        RewardGrant grant = grant(RewardRecipientRole.INVITER);
+        var created = orderUseCase.createOrder(new CreateOrderServiceRequest(goods.getId(), 1, 5000,
+                ISSUED_AT.plusHours(1), null, grant.getMemberCouponId()), inviter.getId(), ISSUED_AT);
+        assertThat(created.totalAmount()).isEqualTo(4000);
+        paymentResult(created.merchantUid(), 4000, PaymentStatus.PAID);
+
+        refundExternally(first);
+        assertThat(couponStatus(grant)).isEqualTo(MemberCouponStatus.USED);
+        assertThat(couponStatus(grant(RewardRecipientRole.REGISTRANT))).isEqualTo(MemberCouponStatus.REVOKED);
+
+        paymentResult(created.merchantUid(), 4000, PaymentStatus.CANCELLED);
+        assertThat(couponStatus(grant)).isEqualTo(MemberCouponStatus.REVOKED);
+    }
+
+    @RepeatedTest(3)
+    @DisplayName("환불과 2차 지급이 동시에 처리돼도 사용할 수 있는 쿠폰이 남지 않는다")
+    void leavesNoUsableCouponForConcurrentRefund() throws Exception {
+        failRewards();
+        Order first = acceptedOrder(friend);
+        complete(first);
+        reset(rewardGrantQueryPort);
+
+        runTogether(() -> firstOrderRewardUseCase.processFirstOrder(friend.getId()), () -> refundExternally(first));
+
+        assertThat(grants()).extracting(RewardGrant::getStatus)
+                .doesNotContain(RewardGrantStatus.PENDING, RewardGrantStatus.ISSUED);
+        assertThat(entityManager.createQuery("select count(c) from MemberCoupon c where c.status <> :revoked", Long.class)
+                .setParameter("revoked", MemberCouponStatus.REVOKED).getSingleResult()).isZero();
+    }
+
+    private MemberCouponStatus couponStatus(RewardGrant grant) {
+        return entityManager.createQuery("select c.status from MemberCoupon c where c.id = :id", MemberCouponStatus.class)
+                .setParameter("id", grant.getMemberCouponId()).getSingleResult();
+    }
+
     private void assertIssued(RewardRecipientRole role, User recipient, CouponPolicyDTO policy, Order sourceOrder) {
         assertThat(grant(role)).satisfies(grant -> {
             assertThat(grant.getStatus()).isEqualTo(RewardGrantStatus.ISSUED);
@@ -278,12 +355,15 @@ class FirstOrderRewardIntegrationTest {
 
     /** 결제사 콘솔에서 완료 주문을 전액 취소했을 때 도착하는 결과를 재현한다. */
     private void refundExternally(Order order) {
-        String merchantUid = "ORDER_" + order.getId();
-        when(portOnePort.getPaymentById(merchantUid)).thenReturn(new PortOnePaymentResponse(merchantUid, "tx", "store",
-                PaymentStatus.CANCELLED, OffsetDateTime.now(), new PortOnePaymentResponse.Method("card", null, null),
-                new PortOnePaymentResponse.Amount(5000, 5000)));
-        paymentUseCase.webhook(new PortOneWebhookServiceRequest(PaymentStatus.CANCELLED, null, null, merchantUid, null, null));
+        paymentResult("ORDER_" + order.getId(), 5000, PaymentStatus.CANCELLED);
         assertThat(status(order)).isEqualTo(OrderStatus.CANCELED);
+    }
+
+    private void paymentResult(String merchantUid, int amount, PaymentStatus status) {
+        when(portOnePort.getPaymentById(merchantUid)).thenReturn(new PortOnePaymentResponse(merchantUid, "tx", "store",
+                status, OffsetDateTime.now(), new PortOnePaymentResponse.Method("card", null, null),
+                new PortOnePaymentResponse.Amount(amount, status == PaymentStatus.CANCELLED ? amount : 0)));
+        paymentUseCase.webhook(new PortOneWebhookServiceRequest(status, null, null, merchantUid, null, null));
     }
 
     private OrderStatus status(Order order) {

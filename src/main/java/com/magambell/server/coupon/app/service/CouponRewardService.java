@@ -7,8 +7,10 @@ import com.magambell.server.coupon.app.port.in.CouponRewardUseCase;
 import com.magambell.server.coupon.app.port.in.dto.CouponPolicyDTO;
 import com.magambell.server.coupon.app.port.in.dto.RewardCouponDTO;
 import com.magambell.server.coupon.app.port.in.request.IssueRewardCouponServiceRequest;
+import com.magambell.server.coupon.app.port.in.request.RevokeRewardCouponServiceRequest;
 import com.magambell.server.coupon.app.port.out.CouponOrderQueryPort;
 import com.magambell.server.coupon.app.port.out.CouponPolicyQueryPort;
+import com.magambell.server.coupon.app.port.out.CouponReservationQueryPort;
 import com.magambell.server.coupon.app.port.out.MemberCouponCommandPort;
 import com.magambell.server.coupon.app.port.out.MemberCouponQueryPort;
 import com.magambell.server.coupon.app.port.out.response.MemberCouponDTO;
@@ -41,19 +43,22 @@ public class CouponRewardService implements CouponRewardUseCase {
     private final MemberCouponQueryPort memberCouponQueryPort;
     private final MemberCouponCommandPort memberCouponCommandPort;
     private final CouponOrderQueryPort couponOrderQueryPort;
+    private final CouponReservationQueryPort couponReservationQueryPort;
     private final UserQueryPort userQueryPort;
     private final Clock clock;
 
     public CouponRewardService(CouponPolicyUseCase couponPolicyUseCase, CouponPolicyQueryPort policyQueryPort,
                                MemberCouponQueryPort memberCouponQueryPort,
                                MemberCouponCommandPort memberCouponCommandPort,
-                               CouponOrderQueryPort couponOrderQueryPort, UserQueryPort userQueryPort,
+                               CouponOrderQueryPort couponOrderQueryPort,
+                               CouponReservationQueryPort couponReservationQueryPort, UserQueryPort userQueryPort,
                                @Qualifier("couponClock") Clock clock) {
         this.couponPolicyUseCase = couponPolicyUseCase;
         this.policyQueryPort = policyQueryPort;
         this.memberCouponQueryPort = memberCouponQueryPort;
         this.memberCouponCommandPort = memberCouponCommandPort;
         this.couponOrderQueryPort = couponOrderQueryPort;
+        this.couponReservationQueryPort = couponReservationQueryPort;
         this.userQueryPort = userQueryPort;
         this.clock = clock;
     }
@@ -79,6 +84,14 @@ public class CouponRewardService implements CouponRewardUseCase {
     @Override
     public List<RewardCouponDTO> issuePromisedRewards(List<IssueRewardCouponServiceRequest> requests) {
         return issueAll(requests, true);
+    }
+
+    @Override
+    public void revokeRewards(List<RevokeRewardCouponServiceRequest> requests) {
+        requests.stream().sorted(Comparator.comparing(RevokeRewardCouponServiceRequest::memberCouponId))
+                .forEach(request -> couponReservationQueryPort
+                        .findOwnedCouponForUpdate(request.userId(), request.memberCouponId()).revoke(now()));
+        memberCouponCommandPort.flushChanges();
     }
 
     @Override

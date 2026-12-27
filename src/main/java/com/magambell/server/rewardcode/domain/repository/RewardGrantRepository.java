@@ -19,6 +19,8 @@ public interface RewardGrantRepository extends JpaRepository<RewardGrant, Long> 
     List<RewardGrant> findByRegistrationRegistrantIdAndStageAndStatus(Long registrantId, RewardStage stage,
                                                                       RewardGrantStatus status);
 
+    List<RewardGrant> findBySourceOrderId(Long sourceOrderId);
+
     @Query("select distinct r.registrantId from RewardGrant g join g.registration r "
             + "where g.stage = :stage and g.status = :status and r.registrantId > :afterInviteeId "
             + "and exists (select 1 from Order o where o.user.id = r.registrantId and o.completedAt is not null) "

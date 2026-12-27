@@ -92,6 +92,9 @@ public class MemberCoupon extends BaseTimeEntity {
 
     private Long reservedOrderId;
 
+    // 회수를 결정한 시각. 주문에 사용 중인 쿠폰은 이 값만 기록하고 주문이 취소될 때 REVOKED로 바꾼다.
+    private LocalDateTime revocationRequestedAt;
+
     @Version
     @Column(nullable = false)
     private long lockVersion;
@@ -196,7 +199,7 @@ public class MemberCoupon extends BaseTimeEntity {
         if (status != MemberCouponStatus.RESERVED || !orderId.equals(reservedOrderId)) {
             return false;
         }
-        status = isExpiredAt(now) ? MemberCouponStatus.EXPIRED : MemberCouponStatus.AVAILABLE;
+        status = statusAfterReturn(now);
         reservedOrderId = null;
         histories.add(CouponHistory.paymentChanged(this, orderId, CouponHistoryType.RESERVATION_RELEASED, status, now));
         return true;
@@ -215,9 +218,35 @@ public class MemberCoupon extends BaseTimeEntity {
         if (status != MemberCouponStatus.USED) {
             return false;
         }
-        status = isExpiredAt(now) ? MemberCouponStatus.EXPIRED : MemberCouponStatus.AVAILABLE;
+        status = statusAfterReturn(now);
         reservedOrderId = null;
         histories.add(CouponHistory.restored(this, orderId, status, now));
         return true;
+    }
+
+    /**
+     * 지급 근거가 취소된 쿠폰을 회수한다. 주문에 예약·사용 중이면 그 주문의 할인은 유지하고,
+     * 주문이 취소돼 쿠폰이 돌아올 때 회수한다. 이미 만료·회수됐으면 변경하지 않는다.
+     */
+    public boolean revoke(LocalDateTime now) {
+        if (now == null) {
+            throw new InvalidRequestException(ErrorCode.INVALID_MEMBER_COUPON);
+        }
+        if (revocationRequestedAt != null || status == MemberCouponStatus.EXPIRED) {
+            return false;
+        }
+        revocationRequestedAt = now;
+        if (status == MemberCouponStatus.AVAILABLE) {
+            status = MemberCouponStatus.REVOKED;
+            histories.add(CouponHistory.revoked(this, now));
+        }
+        return true;
+    }
+
+    private MemberCouponStatus statusAfterReturn(LocalDateTime now) {
+        if (revocationRequestedAt != null) {
+            return MemberCouponStatus.REVOKED;
+        }
+        return isExpiredAt(now) ? MemberCouponStatus.EXPIRED : MemberCouponStatus.AVAILABLE;
     }
 }

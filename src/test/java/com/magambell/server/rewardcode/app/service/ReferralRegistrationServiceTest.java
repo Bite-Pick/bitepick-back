@@ -15,6 +15,7 @@ import com.magambell.server.common.exception.CustomException;
 import com.magambell.server.coupon.adapter.out.persistence.CouponOrderQueryAdapter;
 import com.magambell.server.coupon.adapter.out.persistence.CouponPolicyCommandAdapter;
 import com.magambell.server.coupon.adapter.out.persistence.CouponPolicyQueryAdapter;
+import com.magambell.server.coupon.adapter.out.persistence.CouponReservationQueryAdapter;
 import com.magambell.server.coupon.adapter.out.persistence.MemberCouponCommandAdapter;
 import com.magambell.server.coupon.adapter.out.persistence.MemberCouponQueryAdapter;
 import com.magambell.server.coupon.app.port.in.CouponPolicyUseCase;
@@ -69,7 +70,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import({QuerydslConfig.class, JpaAuditingConfig.class, ReferralRegistrationService.class, ReferralQueryAdapter.class,
         RewardCodeQueryAdapter.class, CodeRegistrationCommandAdapter.class, UserQueryAdapter.class,
         CouponPolicyService.class, CouponRewardService.class, CouponPolicyQueryAdapter.class, CouponPolicyCommandAdapter.class,
-        CouponOrderQueryAdapter.class, MemberCouponQueryAdapter.class, MemberCouponCommandAdapter.class})
+        CouponOrderQueryAdapter.class,
+        CouponReservationQueryAdapter.class, MemberCouponQueryAdapter.class, MemberCouponCommandAdapter.class})
 class ReferralRegistrationServiceTest {
 
     @Autowired private ReferralRegistrationUseCase registrationUseCase;

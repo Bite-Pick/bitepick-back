@@ -6,5 +6,6 @@ public enum CouponHistoryType {
     USED,
     RESERVATION_RELEASED,
     RESTORED,
-    EXPIRED
+    EXPIRED,
+    REVOKED
 }

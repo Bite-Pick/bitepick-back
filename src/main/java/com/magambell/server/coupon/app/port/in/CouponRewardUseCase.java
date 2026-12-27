@@ -3,6 +3,7 @@ package com.magambell.server.coupon.app.port.in;
 import com.magambell.server.coupon.app.port.in.dto.CouponPolicyDTO;
 import com.magambell.server.coupon.app.port.in.dto.RewardCouponDTO;
 import com.magambell.server.coupon.app.port.in.request.IssueRewardCouponServiceRequest;
+import com.magambell.server.coupon.app.port.in.request.RevokeRewardCouponServiceRequest;
 import com.magambell.server.coupon.app.port.out.response.MemberCouponDTO;
 import java.util.List;
 
@@ -20,6 +21,9 @@ public interface CouponRewardUseCase {
      * 탈퇴 회원과 이미 만료된 쿠폰은 지급하지 않고 결과로 알리므로 나머지 대상은 계속 지급된다.
      */
     List<RewardCouponDTO> issuePromisedRewards(List<IssueRewardCouponServiceRequest> requests);
+
+    /** 지급 근거가 취소된 쿠폰을 회수한다. 주문에 사용 중인 쿠폰은 그 주문이 취소될 때 회수한다. */
+    void revokeRewards(List<RevokeRewardCouponServiceRequest> requests);
 
     MemberCouponDTO getRewardCoupon(Long userId, Long memberCouponId);
 }

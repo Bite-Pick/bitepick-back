@@ -16,6 +16,7 @@ import com.magambell.server.payment.app.port.out.PaymentQueryPort;
 import com.magambell.server.payment.domain.entity.Payment;
 import com.magambell.server.payment.domain.enums.PaymentCompletionType;
 import com.magambell.server.payment.domain.enums.PaymentStatus;
+import com.magambell.server.rewardcode.app.port.in.RewardRevocationUseCase;
 import com.magambell.server.stock.app.port.in.StockUseCase;
 import com.magambell.server.user.app.port.out.UserQueryPort;
 import java.util.Objects;
@@ -32,6 +33,7 @@ public class OrderCancellationService implements OrderCancellationUseCase {
     private final PaymentQueryPort paymentQueryPort;
     private final PaymentRefundUseCase paymentRefundUseCase;
     private final CouponCancellationUseCase couponCancellationUseCase;
+    private final RewardRevocationUseCase rewardRevocationUseCase;
     private final StockUseCase stockUseCase;
     private final NotificationUseCase notificationUseCase;
 
@@ -98,6 +100,7 @@ public class OrderCancellationService implements OrderCancellationUseCase {
         Payment payment = order.getPayment();
         var confirmation = paymentRefundUseCase.cancel(payment, reason, rejectReason);
         couponCancellationUseCase.restoreAfterCancellation(order);
+        rewardRevocationUseCase.revokeForCanceledOrder(order.getId());
         if (payment.getPaymentStatus() == PaymentStatus.CANCELLED) {
             return;
         }
