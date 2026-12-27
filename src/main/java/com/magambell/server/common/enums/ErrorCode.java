@@ -56,6 +56,7 @@ public enum ErrorCode {
     INVALID_COUPON_RESERVATION("쿠폰 예약 정보가 올바르지 않습니다."),
     COUPON_RESERVATION_CUSTOMER_ONLY("쿠폰은 활성 고객 회원만 사용할 수 있습니다."),
     INVALID_REWARD_CODE("코드 형식이 올바르지 않습니다."),
+    REWARD_CODE_CUSTOMER_ONLY("추천코드는 고객 회원만 사용할 수 있습니다."),
     REWARD_CODE_INACTIVE("사용이 중단된 코드입니다."),
     REWARD_CODE_OUTSIDE_PERIOD("코드를 등록할 수 있는 기간이 아닙니다."),
     INVALID_REFERRAL_REWARD_SETTING("친구 추천 혜택 설정이 올바르지 않습니다."),

@@ -22,6 +22,9 @@ public interface UserQueryPort {
 
     User findByIdForUpdate(Long userId);
 
+    /** 사전 조회 없이 잠금 조회만 실행한다. 트랜잭션의 첫 조회로 호출하면 이후 조회가 잠금 이후의 데이터를 읽는다. */
+    User findActiveByIdForUpdate(Long userId);
+
     boolean existsUserBySocial(ProviderType providerType, String providerId);
 
     boolean existsByNickName(String nickName);
