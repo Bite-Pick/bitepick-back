@@ -27,7 +27,7 @@ public class PaymentController {
 
     private final PaymentUseCase paymentUseCase;
 
-    @Operation(summary = "portone 리다이렉트 방식 - 결제완료")
+    @Operation(summary = "portone 리다이렉트 방식 - 결제완료", description = "이미 종료된 주문이 뒤늦게 결제되면 주문을 되살리지 않고 전액 환불하며 LATE_PAYMENT_REFUNDED 오류를 반환합니다. 이 경우 새로 주문해야 합니다.")
     @ApiResponse(responseCode = "200", content = {@Content(schema = @Schema(implementation = BaseResponse.class))})
     @PostMapping("/complete")
     public Response<BaseResponse> redirectComplete(
@@ -40,7 +40,7 @@ public class PaymentController {
         return new Response<>();
     }
 
-    @Operation(summary = "portone 웹훅 방식 - 결제완료")
+    @Operation(summary = "portone 웹훅 방식 - 결제완료", description = "결제사에서 결제 상태와 금액을 다시 조회해 반영합니다. 같은 결과가 반복 도착해도 한 번만 처리하며, 종료된 주문의 결제 성공은 자동 환불합니다.")
     @ApiResponse(responseCode = "200", content = {@Content(schema = @Schema(implementation = BaseResponse.class))})
     @PostMapping("/webhook")
     public Response<BaseResponse> webhook(

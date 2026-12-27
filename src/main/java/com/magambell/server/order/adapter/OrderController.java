@@ -50,7 +50,7 @@ public class OrderController {
 
     private final OrderUseCase orderUseCase;
 
-    @Operation(summary = "주문 등록")
+    @Operation(summary = "주문 등록", description = "totalPrice에는 쿠폰 할인 전 금액을 보냅니다. memberCouponId를 보내면 쿠폰을 예약하고, 응답의 totalAmount(할인 후 금액)로 결제를 요청합니다. 주문당 쿠폰은 한 장이며, 결제하지 않은 주문은 결제사 확인 후 자동 종료되고 쿠폰이 반환됩니다.")
     @ApiResponse(responseCode = "200", content = {
             @Content(schema = @Schema(implementation = CreateOrderResponse.class))})
     @PostMapping("")
@@ -65,7 +65,7 @@ public class OrderController {
     }
 
     @PreAuthorize("hasRole('CUSTOMER')")
-    @Operation(summary = "고객 주문내역")
+    @Operation(summary = "고객 주문내역", description = "totalPrice는 할인 전 금액, paymentAmount는 고객 결제 금액입니다. 쿠폰 도입 전 주문은 할인액이 0이고 두 금액이 같습니다.")
     @ApiResponse(responseCode = "200", content = {
             @Content(schema = @Schema(implementation = OrderListResponse.class))})
     @GetMapping("")
@@ -78,7 +78,7 @@ public class OrderController {
     }
 
     @PreAuthorize("hasRole('CUSTOMER')")
-    @Operation(summary = "고객 주문상세")
+    @Operation(summary = "고객 주문상세", description = "할인 내역과 환불 내역을 함께 제공합니다. refundStatus는 PENDING(처리 중), COMPLETED(완료)이며 환불 대상이 아니면 null입니다.")
     @ApiResponse(responseCode = "200", content = {
             @Content(schema = @Schema(implementation = OrderDetailResponse.class))})
     @GetMapping("/{orderId}")
@@ -91,7 +91,7 @@ public class OrderController {
     }
 
     @PreAuthorize("hasRole('CUSTOMER')")
-    @Operation(summary = "고객 주문 취소")
+    @Operation(summary = "고객 주문 취소", description = "결제 전 주문은 결제사에서 미결제를 확인하면 바로 취소합니다. 결제한 주문은 결제 금액 전액의 환불을 확인한 뒤 취소하며 쿠폰을 복구합니다. 사용 기한이 지난 쿠폰은 만료 상태로 복구하고 기한을 연장하지 않습니다. 환불을 확인하지 못하면 오류를 반환하고 자동으로 다시 확인합니다.")
     @ApiResponse(responseCode = "200", content = {
             @Content(schema = @Schema(implementation = BaseResponse.class))})
     @PatchMapping("/cancel/{orderId}")
@@ -104,7 +104,7 @@ public class OrderController {
     }
 
     @PreAuthorize("hasRole('OWNER')")
-    @Operation(summary = "사장님 주문내역")
+    @Operation(summary = "사장님 주문내역", description = "totalPrice는 할인 전 금액입니다. 쿠폰 할인액을 플랫폼 부담액과 매장 부담액으로 나누어 제공합니다.")
     @ApiResponse(responseCode = "200", content = {
             @Content(schema = @Schema(implementation = OrderStoreListResponse.class))})
     @GetMapping("/store")
@@ -120,7 +120,8 @@ public class OrderController {
     @PreAuthorize("hasRole('OWNER')")
     @Operation(
             summary = "사장님 매출 요약",
-            description = "결제 완료 상태를 유지하는 주문의 전체 및 이번 달 매출을 조회합니다."
+            description = "결제 완료 상태를 유지하는 주문의 전체 및 이번 달 매출을 조회합니다. "
+                    + "totalAmount와 monthlyAmount는 쿠폰 할인 후 고객 결제 금액이며, 할인 전 금액과 부담 주체별 할인액은 totalDetail과 monthlyDetail로 제공합니다."
     )
     @ApiResponse(responseCode = "200", content = {
             @Content(schema = @Schema(implementation = OrderStoreSalesSummaryResponse.class))})
