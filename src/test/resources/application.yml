@@ -6,6 +6,10 @@ coupon:
   expiration:
     enabled: false
 
+payment:
+  reconciliation:
+    enabled: false
+
 spring:
   profiles:
     active: test

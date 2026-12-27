@@ -6,6 +6,7 @@ import com.magambell.server.common.exception.NotFoundException;
 import com.magambell.server.payment.app.port.out.PortOnePort;
 import java.util.HashMap;
 import java.util.Map;
+import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,6 +31,9 @@ public class PortOneClient implements PortOnePort {
     @Value("${portone.secret.api-key}")
     private String apiSecret;
 
+    @Value("${portone.request-timeout-seconds:65}")
+    private long requestTimeoutSeconds = 65;
+
 
     @Override
     public PortOnePaymentResponse getPaymentById(final String paymentId) {
@@ -47,7 +51,7 @@ public class PortOneClient implements PortOnePort {
                                 })
                 )
                 .bodyToMono(PortOnePaymentResponse.class)
-                .block();
+                .block(Duration.ofSeconds(requestTimeoutSeconds));
     }
 
     @Override
@@ -74,7 +78,7 @@ public class PortOneClient implements PortOnePort {
                                 })
                 )
                 .bodyToMono(Void.class)
-                .block();
+                .block(Duration.ofSeconds(requestTimeoutSeconds));
     }
 
     private void errorLog(final ClientResponse clientResponse, final String errorBody) {
@@ -92,7 +96,7 @@ public class PortOneClient implements PortOnePort {
                 .bodyValue(body)
                 .retrieve()
                 .bodyToMono(PortOneTokenResponse.class)
-                .block();
+                .block(Duration.ofSeconds(requestTimeoutSeconds));
 
         if (response == null || response.accessToken() == null) {
             log.error("PortOne AccessToken 발급 실패: 응답이 null이거나 accessToken이 없음.");

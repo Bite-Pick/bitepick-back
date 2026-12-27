@@ -4,6 +4,8 @@ import com.magambell.server.coupon.app.port.in.CouponPaymentUseCase;
 import com.magambell.server.coupon.app.port.out.CouponReservationQueryPort;
 import com.magambell.server.coupon.app.port.out.MemberCouponCommandPort;
 import com.magambell.server.order.domain.entity.Order;
+import com.magambell.server.coupon.domain.enums.MemberCouponStatus;
+import java.util.Objects;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -24,6 +26,16 @@ public class CouponPaymentService implements CouponPaymentUseCase {
         this.couponQueryPort = couponQueryPort;
         this.couponCommandPort = couponCommandPort;
         this.clock = clock;
+    }
+
+    @Override
+    public boolean canConfirmPayment(Order order) {
+        if (order.getMemberCoupon() == null) {
+            return true;
+        }
+        var coupon = couponQueryPort.findOwnedCouponForUpdate(order.getUser().getId(), order.getMemberCoupon().getId());
+        return coupon.getStatus() == MemberCouponStatus.RESERVED
+                && Objects.equals(coupon.getReservedOrderId(), order.getId());
     }
 
     @Override

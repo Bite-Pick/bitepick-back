@@ -31,11 +31,13 @@ public class PaymentRefundService implements PaymentRefundUseCase {
         }
         try {
             if (payment.getTransactionId() != null && payment.getTransactionId().startsWith("test_")) {
-                return refundJournal.confirm(payment.getMerchantUid(), payment.isPaid() ? payment.getAmount() : 0);
+                return refundJournal.confirm(payment.getMerchantUid(),
+                        payment.isPaid() || payment.getPaidAt() != null ? payment.getAmount() : 0);
             }
             var response = portOnePort.getPaymentById(payment.getMerchantUid());
             validateIdentityAndAmount(payment, response);
-            if (response.status() == PaymentStatus.FAILED && !payment.isPaid()) {
+            if (response.status() == PaymentStatus.FAILED && payment.getPaidAt() == null
+                    && (payment.getPaymentStatus() == PaymentStatus.READY || payment.getPaymentStatus() == PaymentStatus.FAILED)) {
                 return refundJournal.confirm(payment.getMerchantUid(), 0);
             }
             if (response.status() == PaymentStatus.PAID) {

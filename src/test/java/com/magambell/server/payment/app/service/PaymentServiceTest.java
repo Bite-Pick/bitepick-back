@@ -135,7 +135,6 @@ class PaymentServiceTest {
         when(payment.isPaid()).thenReturn(false);
         when(payment.getAmount()).thenReturn(10000);
         when(payment.getOrder()).thenReturn(order);
-        when(order.getOrderGoodsList()).thenReturn(List.of());
         when(payment.getOrderStoreOwner()).thenReturn(Set.of());
 
         paymentService.redirectPaid(new PaymentRedirectPaidServiceRequest("pid-1"));
@@ -223,7 +222,6 @@ class PaymentServiceTest {
         when(payment.isPaid()).thenReturn(false);
         when(payment.getAmount()).thenReturn(10000);
         when(payment.getOrder()).thenReturn(order);
-        when(order.getOrderGoodsList()).thenReturn(List.of());
         when(payment.getOrderStoreOwner()).thenReturn(Set.of());
 
         paymentService.webhook(webhookRequest(PAID, "pid-1"));

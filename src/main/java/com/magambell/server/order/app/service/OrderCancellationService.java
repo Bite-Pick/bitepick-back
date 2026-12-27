@@ -36,6 +36,12 @@ public class OrderCancellationService implements OrderCancellationUseCase {
     private final NotificationUseCase notificationUseCase;
 
     @Override
+    public void reconcileCancellation(String merchantUid, RejectReason rejectReason) {
+        var payment = paymentQueryPort.findByMerchantUidWithLockAndRelations(merchantUid);
+        cancelConfirmed(payment.getOrder(), "결제 재확인 후 주문 취소", rejectReason);
+    }
+
+    @Override
     public void cancelByCustomer(Long orderId, Long userId) {
         var user = userQueryPort.findById(userId);
         var order = lockPayment(orderQueryPort.findWithAllById(orderId)).getOrder();
@@ -91,6 +97,9 @@ public class OrderCancellationService implements OrderCancellationUseCase {
         Payment payment = order.getPayment();
         var confirmation = paymentRefundUseCase.cancel(payment, reason, rejectReason);
         couponCancellationUseCase.restoreAfterCancellation(order);
+        if (payment.getPaymentStatus() == PaymentStatus.CANCELLED) {
+            return;
+        }
         // isPaid()일 때만 복구하는 기존 재고 로직이므로 결제 상태 변경 전에 실행한다.
         stockUseCase.restoreStockIfNecessary(payment);
         if (confirmation.rejectReason() == null) {

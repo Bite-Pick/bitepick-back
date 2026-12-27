@@ -12,6 +12,13 @@ import static com.magambell.server.user.domain.entity.QUser.user;
 import com.magambell.server.payment.app.port.out.response.StoreSalesSummaryDTO;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.payment.domain.entity.Payment;
+import com.magambell.server.payment.domain.entity.QPaymentRefund;
+import com.magambell.server.payment.domain.enums.PaymentStatus;
+import com.magambell.server.payment.domain.enums.RefundStatus;
+import com.magambell.server.coupon.domain.entity.QMemberCoupon;
+import com.magambell.server.coupon.domain.enums.MemberCouponStatus;
+import com.magambell.server.payment.app.port.out.response.PaymentReconciliationTargetDTO;
+import com.querydsl.core.types.Projections;
 import com.querydsl.core.BooleanBuilder;
 import com.querydsl.core.Tuple;
 import com.querydsl.core.types.dsl.DateTimeExpression;
@@ -34,6 +41,33 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
 
     private final JPAQueryFactory queryFactory;
     private final EntityManager entityManager;
+
+    @Override
+    public List<PaymentReconciliationTargetDTO> findReconciliationTargets(LocalDateTime pendingBefore,
+                                                                         LocalDateTime retryBefore,
+                                                                         Long afterPaymentId, int limit) {
+        var refund = QPaymentRefund.paymentRefund;
+        var coupon = QMemberCoupon.memberCoupon;
+        var unresolvedRefund = JPAExpressions.selectOne().from(refund)
+                .where(refund.merchantUid.eq(payment.merchantUid), refund.modifiedAt.loe(retryBefore),
+                        refund.status.ne(RefundStatus.CONFIRMED).or(payment.paymentStatus.ne(PaymentStatus.CANCELLED)))
+                .exists();
+        var couponMismatch = coupon.reservedOrderId.eq(order.id).and(
+                coupon.status.eq(MemberCouponStatus.RESERVED)
+                        .and(payment.paymentStatus.in(PaymentStatus.PAID, PaymentStatus.FAILED, PaymentStatus.CANCELLED))
+                        .or(coupon.status.eq(MemberCouponStatus.USED)
+                                .and(payment.paymentStatus.eq(PaymentStatus.CANCELLED))))
+                .and(payment.modifiedAt.loe(retryBefore));
+        var conditions = new BooleanBuilder(payment.paymentStatus.eq(PaymentStatus.READY)
+                .and(payment.createdAt.loe(pendingBefore)).or(unresolvedRefund).or(couponMismatch));
+        if (afterPaymentId != null) {
+            conditions.and(payment.id.gt(afterPaymentId));
+        }
+        return queryFactory.select(Projections.constructor(PaymentReconciliationTargetDTO.class,
+                        payment.id, payment.merchantUid))
+                .from(payment).join(payment.order, order).leftJoin(order.memberCoupon, coupon)
+                .where(conditions).orderBy(payment.id.asc()).limit(limit).fetch();
+    }
 
     @Override
     public Optional<Payment> findByMerchantUidWithLockAndRelations(final String merchantUid) {
