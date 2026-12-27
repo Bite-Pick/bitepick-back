@@ -23,6 +23,22 @@ import com.magambell.server.coupon.app.port.in.CouponReservationUseCase;
 import com.magambell.server.coupon.app.service.CouponReservationService;
 import com.magambell.server.coupon.app.service.CouponPaymentService;
 import com.magambell.server.payment.app.service.PaymentService;
+import com.magambell.server.payment.app.service.PaymentRefundService;
+import com.magambell.server.payment.adapter.out.persistence.PaymentRefundJournalAdapter;
+import com.magambell.server.payment.domain.entity.PaymentRefund;
+import com.magambell.server.payment.domain.enums.RefundStatus;
+import com.magambell.server.coupon.app.service.CouponCancellationService;
+import com.magambell.server.stock.app.service.StockService;
+import com.magambell.server.stock.adapter.out.persistence.StockQueryAdapter;
+import com.magambell.server.stock.adapter.out.persistence.StockCommandAdapter;
+import com.magambell.server.order.app.port.in.request.RejectOrderServiceRequest;
+import com.magambell.server.order.domain.enums.RejectReason;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
+
 import com.magambell.server.payment.app.service.PaymentCompleteService;
 import com.magambell.server.payment.adapter.out.persistence.PaymentQueryAdapter;
 import com.magambell.server.payment.app.port.in.PaymentUseCase;
@@ -52,13 +68,9 @@ import com.magambell.server.order.app.port.out.response.CreateOrderResponseDTO;
 import com.magambell.server.order.domain.entity.Order;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.payment.adapter.out.persistence.PaymentCommandAdapter;
-import com.magambell.server.payment.app.port.out.PaymentQueryPort;
 import com.magambell.server.payment.app.port.out.PortOnePort;
 import com.magambell.server.payment.domain.entity.Payment;
 import com.magambell.server.payment.domain.enums.PaymentStatus;
-import com.magambell.server.stock.app.port.in.StockUseCase;
-import com.magambell.server.stock.app.port.out.StockCommandPort;
-import com.magambell.server.stock.app.port.out.StockQueryPort;
 import com.magambell.server.store.app.port.in.dto.RegisterStoreDTO;
 import com.magambell.server.store.app.port.out.StoreQueryPort;
 import com.magambell.server.store.domain.entity.Store;
@@ -100,7 +112,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Import({QuerydslConfig.class, JpaAuditingConfig.class, OrderService.class, OrderCommandAdapter.class,
         PaymentCommandAdapter.class, CouponReservationService.class, CouponReservationQueryAdapter.class,
         MemberCouponCommandAdapter.class, GoodsQueryAdapter.class, UserQueryAdapter.class,
-        PaymentService.class, PaymentCompleteService.class, PaymentQueryAdapter.class, CouponPaymentService.class})
+        PaymentService.class, PaymentCompleteService.class, PaymentQueryAdapter.class, CouponPaymentService.class,
+        OrderCancellationService.class, PaymentRefundService.class, PaymentRefundJournalAdapter.class,
+        CouponCancellationService.class, StockService.class, StockCommandAdapter.class, StockQueryAdapter.class})
 class OrderCouponCreationIntegrationTest {
 
     @Autowired private EntityManager entityManager;
@@ -111,9 +125,7 @@ class OrderCouponCreationIntegrationTest {
     @Autowired private PaymentCompleteUseCase paymentCompleteUseCase;
     @SpyBean private PaymentCommandAdapter paymentCommandAdapter;
     @MockBean private OrderQueryPort orderQueryPort;
-    @MockBean private StockCommandPort stockCommandPort;
-    @MockBean private StockQueryPort stockQueryPort;
-    @MockBean private StockUseCase stockUseCase;
+    @SpyBean private StockService stockService;
     @MockBean private StoreQueryPort storeQueryPort;
     @MockBean private PortOnePort portOnePort;
     @MockBean private NotificationUseCase notificationUseCase;
@@ -163,7 +175,7 @@ class OrderCouponCreationIntegrationTest {
     void cleanCommittedFixtures() {
         if (committedFixtures) {
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-                for (String name : List.of("CouponHistory", "Payment", "OrderGoods", "Order", "MemberCoupon",
+                for (String name : List.of("PaymentRefund", "CouponHistory", "Payment", "OrderGoods", "Order", "MemberCoupon",
                         "CouponPolicyVersion", "CouponPolicy", "StockHistory", "Stock", "Goods", "Store", "User")) {
                     entityManager.createQuery("delete from " + name).executeUpdate();
                 }
@@ -531,6 +543,248 @@ class OrderCouponCreationIntegrationTest {
             }
         });
         assertPaidOnce();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("고객 전체 환불은 할인 후 실결제액으로 요청하고 쿠폰·재고를 한 번만 복구한다")
+    void refundsNetAmountAndRestoresOnce() {
+        var created = createPaidOrder();
+        var orderId = orderId(created);
+        allowCancellationLookup();
+        when(portOnePort.getPaymentById(created.merchantUid()))
+                .thenReturn(response(created, PaymentStatus.PAID, 0), response(created, PaymentStatus.CANCELLED, created.totalAmount()));
+        orderUseCase.cancelOrder(orderId, customer.getId());
+        orderUseCase.cancelOrder(orderId, customer.getId());
+        paymentUseCase.webhook(event(created, PaymentStatus.CANCELLED));
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.CANCELED, CouponHistoryType.RESTORED);
+        verify(portOnePort, times(1)).cancelPayment(created.merchantUid(), 10109, "고객님 주문 취소");
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            var refund = entityManager.find(PaymentRefund.class, created.merchantUid());
+            assertThat(refund.getRefundedAmount()).isEqualTo(10109);
+            assertThat(refund.getStatus()).isEqualTo(RefundStatus.CONFIRMED);
+            assertThat(entityManager.find(Order.class, orderId).getTotalPrice()).isEqualTo(11110);
+        });
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("환불 응답 유실·조회 실패는 쿠폰을 유지하고 재조회로 취소 확인 시 복구한다")
+    void retainsCouponUntilRefundConfirmed() {
+        var created = createPaidOrder();
+        allowCancellationLookup();
+        doThrow(new NotFoundException(com.magambell.server.common.enums.ErrorCode.PAYMENT_NOT_FOUND))
+                .when(portOnePort).cancelPayment(eq(created.merchantUid()), eq(10109), any());
+        assertThatThrownBy(() -> orderUseCase.cancelOrder(orderId(created), customer.getId()))
+                .isInstanceOf(NotFoundException.class);
+        assertPaidOnce();
+        assertRefundStatus(created, RefundStatus.UNKNOWN);
+        assertThatThrownBy(() -> orderUseCase.approveOrder(orderId(created), owner.getId(), ISSUED_AT))
+                .isInstanceOf(InvalidRequestException.class).extracting("errorCode").isEqualTo("ORDER_CANCELLATION_PENDING");
+        when(portOnePort.getPaymentById(created.merchantUid()))
+                .thenReturn(response(created, PaymentStatus.CANCELLED, 10109));
+        orderUseCase.cancelOrder(orderId(created), customer.getId());
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.CANCELED, CouponHistoryType.RESTORED);
+        verify(portOnePort, times(1)).cancelPayment(eq(created.merchantUid()), eq(10109), any());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("외부 환불 후 내부 알림 실패로 롤백돼도 환불 확인 이력은 남고 재요청 시 외부 환불을 반복하지 않는다")
+    void retriesInternalFailureWithoutRefundingAgain() {
+        var created = createPaidOrder();
+        allowCancellationLookup();
+        when(portOnePort.getPaymentById(created.merchantUid()))
+                .thenReturn(response(created, PaymentStatus.PAID, 0), response(created, PaymentStatus.CANCELLED, 10109));
+        doThrow(new IllegalStateException("알림 실패")).doNothing().when(notificationUseCase).notifyRejectOrder(any());
+        var request = new RejectOrderServiceRequest(orderId(created), owner.getId(), RejectReason.STORE_ISSUE);
+        assertThatThrownBy(() -> orderUseCase.rejectOrder(request)).isInstanceOf(IllegalStateException.class);
+        assertPaidOnce();
+        assertRefundStatus(created, RefundStatus.CONFIRMED);
+        orderUseCase.rejectOrder(request);
+        orderUseCase.rejectOrder(request);
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.REJECTED, CouponHistoryType.RESTORED);
+        verify(portOnePort, times(1)).cancelPayment(created.merchantUid(), 10109, "사장님 주문 취소");
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("환불 시 만료된 사용 쿠폰은 만료로 복구하며 원래 기한을 연장하지 않는다")
+    void restoresExpiredUsedCouponWithoutExtension() {
+        var created = createPaidOrder();
+        allowCancellationLookup();
+        when(clock.instant()).thenReturn(EXPIRES_AT.toInstant(ZoneOffset.UTC));
+        when(portOnePort.getPaymentById(created.merchantUid()))
+                .thenReturn(response(created, PaymentStatus.CANCELLED, 10109));
+        orderUseCase.cancelOrder(orderId(created), customer.getId());
+        assertCancellation(created, MemberCouponStatus.EXPIRED, OrderStatus.CANCELED, CouponHistoryType.RESTORED);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentStatus.class, names = {"FAILED", "CANCELLED"})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("결제 전 실패·전체 취소 확인은 예약만 해제하고 재고를 늘리지 않는다")
+    void releasesPendingOrderOnlyAfterTerminalConfirmation(PaymentStatus remoteStatus) {
+        var created = create(coupon.getId());
+        allowCancellationLookup();
+        when(portOnePort.getPaymentById(created.merchantUid()))
+                .thenReturn(response(created, remoteStatus, remoteStatus == PaymentStatus.CANCELLED ? 10109 : 0));
+        orderUseCase.cancelOrder(orderId(created), customer.getId());
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.CANCELED, CouponHistoryType.RESERVATION_RELEASED);
+        verify(portOnePort, never()).cancelPayment(any(), any(), any());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("결제가 아직 진행 중이면 취소를 확정하거나 쿠폰을 해제하지 않는다")
+    void keepsReservationForUnconfirmedPendingCancellation() {
+        var created = create(coupon.getId());
+        allowCancellationLookup();
+        when(portOnePort.getPaymentById(created.merchantUid())).thenReturn(response(created, PaymentStatus.READY, 0));
+        assertThatThrownBy(() -> orderUseCase.cancelOrder(orderId(created), customer.getId()))
+                .isInstanceOf(InvalidRequestException.class).extracting("errorCode").isEqualTo("REFUND_NOT_CONFIRMED");
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            assertThat(entityManager.find(MemberCoupon.class, coupon.getId()).getStatus()).isEqualTo(MemberCouponStatus.RESERVED);
+            assertThat(entityManager.find(Order.class, orderId(created)).getOrderStatus()).isEqualTo(OrderStatus.PENDING);
+        });
+        assertRefundStatus(created, RefundStatus.UNKNOWN);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("사용 완료 웹훅이 누락됐어도 외부 전체 취소가 확인되면 예약을 해제한다")
+    void externalCancellationReleasesUnconfirmedLocalPayment() {
+        var created = create(coupon.getId());
+        when(portOnePort.getPaymentById(created.merchantUid())).thenReturn(response(created, PaymentStatus.CANCELLED, 10109));
+        paymentUseCase.webhook(event(created, PaymentStatus.CANCELLED));
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.CANCELED, CouponHistoryType.RESERVATION_RELEASED);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("재사용한 쿠폰에 과거 주문의 중복 취소 웹훅이 도착해도 새 예약을 해제하지 않는다")
+    void duplicateCancellationProtectsReusedCoupon() {
+        var created = createPaidOrder();
+        when(portOnePort.getPaymentById(created.merchantUid())).thenReturn(response(created, PaymentStatus.CANCELLED, 10109));
+        paymentUseCase.webhook(event(created, PaymentStatus.CANCELLED));
+        var next = create(coupon.getId());
+        paymentUseCase.webhook(event(created, PaymentStatus.CANCELLED));
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            var held = entityManager.find(MemberCoupon.class, coupon.getId());
+            assertThat(held.getStatus()).isEqualTo(MemberCouponStatus.RESERVED);
+            assertThat(held.getReservedOrderId()).isEqualTo(orderId(next));
+        });
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("취소 상태여도 전체 환불액이 일치하지 않으면 쿠폰을 복구하지 않는다")
+    void refusesPartialOrMissingRefundAmount() {
+        var created = createPaidOrder();
+        when(portOnePort.getPaymentById(created.merchantUid())).thenReturn(response(created, PaymentStatus.CANCELLED, 1000));
+        assertThatThrownBy(() -> paymentUseCase.webhook(event(created, PaymentStatus.CANCELLED)))
+                .isInstanceOf(InvalidRequestException.class);
+        assertPaidOnce();
+        assertRefundStatus(created, RefundStatus.UNKNOWN);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("자동 취소 중 한 주문의 환불이 실패해도 다음 주문은 독립적으로 처리한다")
+    void isolatesAutomaticCancellationTransactions() {
+        var first = createPaidOrder();
+        var second = create(null);
+        respond(second, PaymentStatus.PAID, second.totalAmount());
+        paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(second.merchantUid()));
+        allowCancellationLookup();
+        when(orderQueryPort.findByAutoRejectProcessedOrders(any(), any())).thenAnswer(invocation ->
+                entityManager.createQuery("select o from Order o order by o.id", Order.class).getResultList());
+        when(portOnePort.getPaymentById(first.merchantUid())).thenThrow(new IllegalStateException("조회 실패"));
+        when(portOnePort.getPaymentById(second.merchantUid()))
+                .thenReturn(response(second, PaymentStatus.CANCELLED, second.totalAmount()));
+        orderUseCase.autoRejectOrdersAfter(ISSUED_AT, ISSUED_AT.plusHours(1));
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            assertThat(entityManager.find(Order.class, orderId(first)).getOrderStatus()).isEqualTo(OrderStatus.PAID);
+            var rejected = entityManager.find(Order.class, orderId(second));
+            assertThat(rejected.getOrderStatus()).isEqualTo(OrderStatus.REJECTED);
+            assertThat(rejected.getRejectReason()).isEqualTo(RejectReason.SYSTEM);
+            assertThat(entityManager.find(MemberCoupon.class, coupon.getId()).getStatus()).isEqualTo(MemberCouponStatus.USED);
+            assertThat(entityManager.find(Goods.class, goods.getId()).getStockQuantity()).isEqualTo(98);
+        });
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("고객 취소와 외부 취소 웹훅이 동시에 도착해도 복구는 한 번만 수행한다")
+    void concurrentCancellationRestoresOnce() throws Exception {
+        var created = createPaidOrder();
+        var id = orderId(created);
+        allowCancellationLookup();
+        when(portOnePort.getPaymentById(created.merchantUid())).thenReturn(response(created, PaymentStatus.CANCELLED, 10109));
+        var executor = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                orderUseCase.cancelOrder(id, customer.getId());
+                return true;
+            });
+            var second = executor.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                paymentUseCase.webhook(event(created, PaymentStatus.CANCELLED));
+                return true;
+            });
+            start.countDown();
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertCancellation(created, MemberCouponStatus.AVAILABLE, OrderStatus.CANCELED, CouponHistoryType.RESTORED);
+    }
+
+    private CreateOrderResponseDTO createPaidOrder() {
+        var created = create(coupon.getId());
+        respond(created, PaymentStatus.PAID, created.totalAmount());
+        paymentUseCase.redirectPaid(new PaymentRedirectPaidServiceRequest(created.merchantUid()));
+        return created;
+    }
+
+    private Long orderId(CreateOrderResponseDTO created) {
+        return Long.valueOf(created.merchantUid().substring("ORDER_".length()));
+    }
+
+    private void allowCancellationLookup() {
+        when(orderQueryPort.findWithAllById(anyLong()))
+                .thenAnswer(invocation -> entityManager.find(Order.class, invocation.getArgument(0, Long.class)));
+        when(orderQueryPort.findOwnerWithAllById(anyLong()))
+                .thenAnswer(invocation -> entityManager.find(Order.class, invocation.getArgument(0, Long.class)));
+    }
+
+    private PortOnePaymentResponse response(CreateOrderResponseDTO created, PaymentStatus status, int refunded) {
+        return new PortOnePaymentResponse(created.merchantUid(), "transaction", "store", status, OffsetDateTime.now(),
+                new PortOnePaymentResponse.Method("card", null, null),
+                new PortOnePaymentResponse.Amount(created.totalAmount(), refunded));
+    }
+
+    private void assertRefundStatus(CreateOrderResponseDTO created, RefundStatus expected) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                assertThat(entityManager.find(PaymentRefund.class, created.merchantUid()).getStatus()).isEqualTo(expected));
+    }
+
+    private void assertCancellation(CreateOrderResponseDTO created, MemberCouponStatus couponStatus,
+                                    OrderStatus orderStatus, CouponHistoryType historyType) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            var restored = entityManager.find(MemberCoupon.class, coupon.getId());
+            assertThat(restored.getStatus()).isEqualTo(couponStatus);
+            assertThat(restored.getExpiresAt()).isEqualTo(EXPIRES_AT);
+            assertThat(restored.getReservedOrderId()).isNull();
+            assertThat(restored.getHistories()).filteredOn(h -> h.getHistoryType() == historyType).hasSize(1);
+            var cancelled = entityManager.find(Order.class, orderId(created));
+            assertThat(cancelled.getOrderStatus()).isEqualTo(orderStatus);
+            assertThat(cancelled.getPayment().getPaymentStatus()).isEqualTo(PaymentStatus.CANCELLED);
+            assertThat(entityManager.find(Goods.class, goods.getId()).getStockQuantity()).isEqualTo(100);
+        });
     }
 
     private void assertPaidOnce() {

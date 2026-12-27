@@ -33,7 +33,11 @@ public record PortOnePaymentResponse(
     }
 
     public record Amount(
-            int total
+            int total,
+            Integer cancelled
     ) {
+        public Amount(int total) {
+            this(total, null);
+        }
     }
 }

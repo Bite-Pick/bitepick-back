@@ -8,10 +8,12 @@ import static com.magambell.server.payment.domain.enums.PaymentStatus.READY;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.app.port.in.CouponPaymentUseCase;
+import com.magambell.server.coupon.app.port.in.CouponCancellationUseCase;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.notification.app.port.in.NotificationUseCase;
 import com.magambell.server.payment.app.port.in.PaymentCompleteUseCase;
 import com.magambell.server.payment.app.port.in.PaymentUseCase;
+import com.magambell.server.payment.app.port.in.PaymentRefundUseCase;
 import com.magambell.server.payment.app.port.in.request.PaymentRedirectPaidServiceRequest;
 import com.magambell.server.payment.app.port.in.request.PortOneWebhookServiceRequest;
 import com.magambell.server.payment.app.port.out.PaymentQueryPort;
@@ -40,6 +42,8 @@ public class PaymentService implements PaymentUseCase {
     private final NotificationUseCase notificationUseCase;
     private final PaymentCompleteUseCase paymentCompleteUseCase;
     private final CouponPaymentUseCase couponPaymentUseCase;
+    private final CouponCancellationUseCase couponCancellationUseCase;
+    private final PaymentRefundUseCase paymentRefundUseCase;
 
     @Transactional
     @Override
@@ -130,10 +134,16 @@ public class PaymentService implements PaymentUseCase {
                     log.info("Payment {} already processed CANCEL", payment.getId());
                     return;
                 }
-                validateCancelled(portOnePaymentResponse, payment);
-                payment.hookCancel();
-
+                var confirmation = paymentRefundUseCase.confirmWebhook(payment, portOnePaymentResponse);
+                couponCancellationUseCase.restoreAfterCancellation(payment.getOrder());
                 restoreStockIfNecessary(payment);
+                if (confirmation.rejectReason() != null) {
+                    payment.getOrder().rejected(confirmation.rejectReason());
+                    payment.cancel(PaymentCompletionType.WEBHOOK);
+                    notificationUseCase.notifyRejectOrder(payment.getOrder().getUser());
+                } else {
+                    payment.hookCancel();
+                }
             }
             case FAILED -> {
                 if (payment.getPaymentStatus() == FAILED) {
@@ -162,15 +172,6 @@ public class PaymentService implements PaymentUseCase {
         }
         if (payment.getPaymentStatus() != READY || payment.getOrder().getOrderStatus() != OrderStatus.PENDING) {
             throw new InvalidRequestException(ErrorCode.PAYMENT_ALREADY_PROCESSED);
-        }
-    }
-
-    private void validateCancelled(final PortOnePaymentResponse response, final Payment payment) {
-        if (!payment.isPaid()) {
-            throw new InvalidRequestException(ErrorCode.PAYMENT_NOT_ALREADY_PROCESSED);
-        }
-        if (response.status() != CANCELLED) {
-            throw new InvalidRequestException(ErrorCode.INVALID_PAYMENT_STATUS_CANCEL);
         }
     }
 

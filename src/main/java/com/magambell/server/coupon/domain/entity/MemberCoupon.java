@@ -201,4 +201,23 @@ public class MemberCoupon extends BaseTimeEntity {
         histories.add(CouponHistory.paymentChanged(this, orderId, CouponHistoryType.RESERVATION_RELEASED, status, now));
         return true;
     }
+
+    public boolean restoreAfterCancellation(Long orderId, LocalDateTime now) {
+        if (orderId == null || now == null) {
+            throw new InvalidRequestException(ErrorCode.INVALID_COUPON_RESERVATION);
+        }
+        if (!orderId.equals(reservedOrderId)) {
+            return false;
+        }
+        if (status == MemberCouponStatus.RESERVED) {
+            return releaseFailedPayment(orderId, now);
+        }
+        if (status != MemberCouponStatus.USED) {
+            return false;
+        }
+        status = isExpiredAt(now) ? MemberCouponStatus.EXPIRED : MemberCouponStatus.AVAILABLE;
+        reservedOrderId = null;
+        histories.add(CouponHistory.restored(this, orderId, status, now));
+        return true;
+    }
 }

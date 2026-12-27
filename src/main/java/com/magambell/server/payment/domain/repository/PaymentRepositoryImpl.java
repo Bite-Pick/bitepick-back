@@ -58,6 +58,7 @@ public class PaymentRepositoryImpl implements PaymentRepositoryCustom {
                 .where(payment.merchantUid.eq(merchantUid))
                 .fetchOne();
 
+        entityManager.refresh(lockedPayment.getOrder(), LockModeType.PESSIMISTIC_WRITE);
         return Optional.of(lockedPayment);
     }
 

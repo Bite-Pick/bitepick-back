@@ -31,6 +31,9 @@ import com.magambell.server.order.domain.repository.OrderGoodsRepository;
 import com.magambell.server.order.domain.repository.OrderRepository;
 import com.magambell.server.payment.app.port.in.dto.CreatePaymentDTO;
 import com.magambell.server.payment.app.port.out.PortOnePort;
+import com.magambell.server.payment.infra.PortOnePaymentResponse;
+import com.magambell.server.payment.domain.repository.PaymentRefundRepository;
+import static org.mockito.Mockito.when;
 import com.magambell.server.payment.domain.entity.Payment;
 import com.magambell.server.payment.domain.enums.PaymentStatus;
 import com.magambell.server.payment.domain.repository.PaymentRepository;
@@ -85,6 +88,8 @@ class OrderServiceTest {
     private StockRepository stockRepository;
     @Autowired
     private PaymentRepository paymentRepository;
+    @Autowired
+    private PaymentRefundRepository paymentRefundRepository;
     @MockBean
     private PortOnePort portOnePort;
     @MockBean
@@ -153,6 +158,7 @@ class OrderServiceTest {
 
     @AfterEach
     void tearDown() {
+        paymentRefundRepository.deleteAllInBatch();
         stockHistoryRepository.deleteAllInBatch();
         stockRepository.deleteAllInBatch();
         orderGoodsRepository.deleteAllInBatch();
@@ -371,6 +377,7 @@ class OrderServiceTest {
         // 결제 완료 시 재고 차감 (실제 PaymentCompleteService에서 수행되는 로직)
         Stock stock = stockRepository.findAll().get(0);
         stock.recordDecrease(goods, 2);
+        stockRepository.save(stock);
         
         Payment payment = order.getPayment();
         // Set transactionId for test (실제 PortOne ID 형식 사용)
@@ -381,7 +388,9 @@ class OrderServiceTest {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+        org.springframework.test.util.ReflectionTestUtils.setField(payment, "paymentStatus", PaymentStatus.PAID);
         orderRepository.save(order);
+        mockRefund(payment);
 
         RejectOrderServiceRequest request = new RejectOrderServiceRequest(order.getId(),
                 owner.getId(), RejectReason.STORE_ISSUE);
@@ -421,7 +430,7 @@ class OrderServiceTest {
         orderService.createOrder(createRequest, user.getId(), goods.getStartTime().minusMinutes(10));
 
         Order order = orderRepository.findAll().get(0);
-        order.paid();
+        order.getPayment().completeTestPayment();
         orderRepository.save(order);
 
         RejectOrderServiceRequest rejectRequest = new RejectOrderServiceRequest(
@@ -461,6 +470,7 @@ class OrderServiceTest {
         // 결제 완료 시 재고 차감 (실제 PaymentCompleteService에서 수행되는 로직)
         Stock stock = stockRepository.findAll().get(0);
         stock.recordDecrease(goods, 2);
+        stockRepository.save(stock);
         
         Payment payment = order.getPayment();
         // Set transactionId for test (실제 PortOne ID 형식 사용)
@@ -471,7 +481,9 @@ class OrderServiceTest {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+        org.springframework.test.util.ReflectionTestUtils.setField(payment, "paymentStatus", PaymentStatus.PAID);
         orderRepository.save(order);
+        mockRefund(payment);
 
         // when
         orderService.cancelOrder(order.getId(), user.getId());
@@ -572,4 +584,13 @@ class OrderServiceTest {
         createOrder.paid();
         return createOrder;
     }
+    private void mockRefund(Payment payment) {
+        var method = new PortOnePaymentResponse.Method("card", null, null);
+        when(portOnePort.getPaymentById(payment.getMerchantUid())).thenReturn(
+                new PortOnePaymentResponse(payment.getMerchantUid(), payment.getTransactionId(), "store", PaymentStatus.PAID,
+                        java.time.OffsetDateTime.now(), method, new PortOnePaymentResponse.Amount(payment.getAmount(), 0)),
+                new PortOnePaymentResponse(payment.getMerchantUid(), payment.getTransactionId(), "store", PaymentStatus.CANCELLED,
+                        java.time.OffsetDateTime.now(), method, new PortOnePaymentResponse.Amount(payment.getAmount(), payment.getAmount())));
+    }
+
 }

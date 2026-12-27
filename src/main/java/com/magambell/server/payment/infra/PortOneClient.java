@@ -55,12 +55,13 @@ public class PortOneClient implements PortOnePort {
         String accessToken = getPortOneAccessToken();
 
         Map<String, Object> cancelRequest = new HashMap<>();
-        cancelRequest.put("cancelAmount", totalPrice);
+        cancelRequest.put("amount", totalPrice);
         cancelRequest.put("reason", reason);
 
         webClient.post()
                 .uri(BASE_URL + "/payments/{paymentId}/cancel", paymentId)
                 .header("Authorization", "Bearer " + accessToken)
+                .header("Idempotency-Key", "\"full-cancel-" + paymentId + "\"")
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(cancelRequest)
                 .retrieve()
