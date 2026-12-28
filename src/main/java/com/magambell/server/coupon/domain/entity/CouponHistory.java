@@ -75,6 +75,14 @@ public class CouponHistory extends BaseTimeEntity {
         return history;
     }
 
+    static CouponHistory revoked(MemberCoupon memberCoupon, LocalDateTime occurredAt) {
+        CouponHistory history = new CouponHistory(memberCoupon, occurredAt);
+        history.historyType = CouponHistoryType.REVOKED;
+        history.previousStatus = MemberCouponStatus.AVAILABLE;
+        history.nextStatus = MemberCouponStatus.REVOKED;
+        return history;
+    }
+
     static CouponHistory reserved(MemberCoupon memberCoupon, Long orderId, LocalDateTime occurredAt) {
         CouponHistory history = new CouponHistory(memberCoupon, occurredAt);
         history.historyType = CouponHistoryType.RESERVED;

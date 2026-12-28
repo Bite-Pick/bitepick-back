@@ -62,6 +62,22 @@ public class UserQueryAdapter implements UserQueryPort {
     }
 
     @Override
+    public User findActiveByIdForUpdate(final Long userId) {
+        return userRepository.findWithLockByIdAndUserStatus(userId, ACTIVE)
+                .orElseThrow(() -> new NotFoundException(ErrorCode.USER_NOT_FOUND));
+    }
+
+    @Override
+    public boolean existsActiveCustomer(final Long userId) {
+        return userRepository.existsByIdAndUserRoleAndUserStatus(userId, UserRole.CUSTOMER, ACTIVE);
+    }
+
+    @Override
+    public boolean existsOtherCustomerByEmail(final String email, final Long userId) {
+        return userRepository.existsByEmailAndUserRoleAndIdNot(email, UserRole.CUSTOMER, userId);
+    }
+
+    @Override
     public boolean existsUserBySocial(final ProviderType providerType, final String providerId) {
         return userRepository.existsUserBySocial(providerType, providerId);
     }

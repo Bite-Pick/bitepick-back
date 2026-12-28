@@ -3,6 +3,7 @@ package com.magambell.server.user.adapter.in.web;
 import com.magambell.server.user.app.port.in.request.RegisterServiceRequest;
 import com.magambell.server.user.domain.enums.SignupSource;
 import com.magambell.server.user.domain.enums.UserRole;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -31,11 +32,14 @@ public record UserRegisterRequest(
         SignupSource signupSource,
 
         @Size(max = 100, message = "가입 경로 상세 내용은 100자 이내로 입력해 주세요.")
-        String signupSourceDetail
+        String signupSourceDetail,
+
+        @Schema(description = "고객 가입 시 선택 입력하는 친구 추천코드. 대소문자를 구분하지 않습니다. 등록할 수 없는 코드이면 가입하지 않고 오류를 반환합니다. 가입 후에는 입력할 수 없습니다.")
+        String referralCode
 
 ) {
     public RegisterServiceRequest toServiceRequest() {
         return new RegisterServiceRequest(email, password, name, phoneNumber, userRole, authCode,
-                signupSource, signupSourceDetail);
+                signupSource, signupSourceDetail, referralCode);
     }
 }

@@ -103,6 +103,8 @@ class CouponQueryAndExpirationIntegrationTest {
         ReflectionTestUtils.setField(reserved, "status", MemberCouponStatus.RESERVED);
         MemberCoupon used = coupon(customer, EXPIRES_AT);
         ReflectionTestUtils.setField(used, "status", MemberCouponStatus.USED);
+        MemberCoupon revoked = coupon(customer, EXPIRES_AT);
+        revoked.revoke(EXPIRES_AT.minusDays(1));
         flushAndClear();
 
         List<Long> expected = switch (status) {
@@ -110,6 +112,7 @@ class CouponQueryAndExpirationIntegrationTest {
             case EXPIRED -> List.of(staleExpired.getId(), processedExpired.getId());
             case RESERVED -> List.of(reserved.getId());
             case USED -> List.of(used.getId());
+            case REVOKED -> List.of(revoked.getId());
         };
         MemberCouponPageDTO result = query(status, 1, 1);
         assertThat(result.totalElements()).isEqualTo(expected.size());

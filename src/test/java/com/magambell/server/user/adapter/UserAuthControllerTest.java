@@ -48,7 +48,7 @@ class UserAuthControllerTest {
                 "test",
                 UserRole.CUSTOMER,
                 SignupSource.INSTAGRAM,
-                null);
+                null, null);
 
         // when // then
         mockMvc.perform(

@@ -104,7 +104,7 @@ class UserServiceTest {
         userEmailRepository.save(userEmailDTO.toUserEmail());
 
         RegisterServiceRequest request = new RegisterServiceRequest(email, "Qwer1234!!", "test", "01012341234",
-                UserRole.CUSTOMER, authCode, SignupSource.SEARCH, null);
+                UserRole.CUSTOMER, authCode, SignupSource.SEARCH, null, null);
 
         // when
         userService.register(request);
@@ -131,7 +131,7 @@ class UserServiceTest {
         userEmailRepository.save(new UserEmailDTO(email, authCode, VerificationStatus.REGISTER).toUserEmail());
 
         userService.register(new RegisterServiceRequest(email, "Qwer1234!!", "test", "01012341234",
-                UserRole.CUSTOMER, authCode, signupSource, null));
+                UserRole.CUSTOMER, authCode, signupSource, null, null));
 
         User user = userRepository.findAll().get(0);
         assertThat(user.getSignupSource()).isEqualTo(signupSource);
@@ -146,7 +146,7 @@ class UserServiceTest {
         userEmailRepository.save(new UserEmailDTO(email, authCode, VerificationStatus.REGISTER).toUserEmail());
 
         userService.register(new RegisterServiceRequest(email, "Qwer1234!!", "test", "01012341234",
-                UserRole.CUSTOMER, authCode, SignupSource.OTHER, "  친구 소개  "));
+                UserRole.CUSTOMER, authCode, SignupSource.OTHER, "  친구 소개  ", null));
 
         User user = userRepository.findAll().get(0);
         assertThat(user.getSignupSource()).isEqualTo(SignupSource.OTHER);
@@ -157,7 +157,7 @@ class UserServiceTest {
     @Test
     void registerWithoutSignupSource() {
         RegisterServiceRequest request = new RegisterServiceRequest("test@test.com", "Qwer1234!!", "test",
-                "01012341234", UserRole.CUSTOMER, "testCode", null, null);
+                "01012341234", UserRole.CUSTOMER, "testCode", null, null, null);
 
         assertThatThrownBy(() -> userService.register(request))
                 .isInstanceOf(InvalidRequestException.class)
@@ -168,7 +168,7 @@ class UserServiceTest {
     @Test
     void registerOtherWithoutSignupSourceDetail() {
         RegisterServiceRequest request = new RegisterServiceRequest("test@test.com", "Qwer1234!!", "test",
-                "01012341234", UserRole.CUSTOMER, "testCode", SignupSource.OTHER, null);
+                "01012341234", UserRole.CUSTOMER, "testCode", SignupSource.OTHER, null, null);
 
         assertThatThrownBy(() -> userService.register(request))
                 .isInstanceOf(InvalidRequestException.class)
@@ -179,7 +179,7 @@ class UserServiceTest {
     @Test
     void registerOtherWithBlankSignupSourceDetail() {
         RegisterServiceRequest request = new RegisterServiceRequest("test@test.com", "Qwer1234!!", "test",
-                "01012341234", UserRole.CUSTOMER, "testCode", SignupSource.OTHER, "   ");
+                "01012341234", UserRole.CUSTOMER, "testCode", SignupSource.OTHER, "   ", null);
 
         assertThatThrownBy(() -> userService.register(request))
                 .isInstanceOf(InvalidRequestException.class)
@@ -190,7 +190,7 @@ class UserServiceTest {
     @Test
     void registerNonOtherWithSignupSourceDetail() {
         RegisterServiceRequest request = new RegisterServiceRequest("test@test.com", "Qwer1234!!", "test",
-                "01012341234", UserRole.CUSTOMER, "testCode", SignupSource.SEARCH, "네이버 검색");
+                "01012341234", UserRole.CUSTOMER, "testCode", SignupSource.SEARCH, "네이버 검색", null);
 
         assertThatThrownBy(() -> userService.register(request))
                 .isInstanceOf(InvalidRequestException.class)
@@ -222,7 +222,7 @@ class UserServiceTest {
         userEmailRepository.save(userEmailDTO.toUserEmail());
 
         RegisterServiceRequest request = new RegisterServiceRequest(email, "Qwer1234!!", "test", "01012341234",
-                UserRole.CUSTOMER, authCode, SignupSource.SEARCH, null);
+                UserRole.CUSTOMER, authCode, SignupSource.SEARCH, null, null);
 
         // when // then
         assertThatThrownBy(() -> userService.register(request))
@@ -237,7 +237,7 @@ class UserServiceTest {
         String authCode = "testCode";
         String email = "test@test.com";
         RegisterServiceRequest request = new RegisterServiceRequest(email, "Qwer1234!!", "test", "01012341234",
-                UserRole.CUSTOMER, authCode, SignupSource.SEARCH, null);
+                UserRole.CUSTOMER, authCode, SignupSource.SEARCH, null, null);
 
         // when // then
         assertThatThrownBy(() -> userService.register(request))
@@ -263,7 +263,7 @@ class UserServiceTest {
         userEmailRepository.save(userEmailDTO.toUserEmail());
 
         RegisterServiceRequest request = new RegisterServiceRequest(email, password, "test", "01012341234",
-                UserRole.CUSTOMER, authCode, SignupSource.SEARCH, null);
+                UserRole.CUSTOMER, authCode, SignupSource.SEARCH, null, null);
 
         // when // then
         assertThatThrownBy(() -> userService.register(request))

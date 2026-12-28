@@ -11,6 +11,7 @@ import com.magambell.server.coupon.domain.value.CouponOrderAmount;
 import com.magambell.server.goods.app.port.out.GoodsQueryPort;
 import com.magambell.server.goods.domain.entity.Goods;
 import com.magambell.server.notification.app.port.in.NotificationUseCase;
+import com.magambell.server.order.app.event.OrderCompletedEvent;
 import com.magambell.server.order.app.port.in.OrderUseCase;
 import com.magambell.server.order.app.port.in.OrderCancellationUseCase;
 import com.magambell.server.order.app.port.in.request.CreateOrderServiceRequest;
@@ -42,6 +43,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,6 +74,7 @@ public class OrderService implements OrderUseCase {
     private final NotificationUseCase notificationUseCase;
     private final CouponReservationUseCase couponReservationUseCase;
     private final OrderCancellationUseCase orderCancellationUseCase;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     @Override
@@ -175,10 +178,13 @@ public class OrderService implements OrderUseCase {
     @Override
     public void completedOrder(final Long orderId, final Long userId) {
         User user = userQueryPort.findById(userId);
-        Order order = orderQueryPort.findOwnerWithAllById(orderId);
+        Order found = orderQueryPort.findOwnerWithAllById(orderId);
+        // 외부 환불과 동시에 처리돼도 취소된 주문을 완료로 되돌리지 않도록 결제를 잠근 뒤 상태를 확인한다.
+        Order order = paymentQueryPort.findByMerchantUidWithLockAndRelations(found.getPayment().getMerchantUid()).getOrder();
 
         validateCompletedOrder(user, order);
         order.completed(LocalDateTime.now(ZoneOffset.UTC));
+        eventPublisher.publishEvent(new OrderCompletedEvent(order.getId(), order.getUser().getId()));
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

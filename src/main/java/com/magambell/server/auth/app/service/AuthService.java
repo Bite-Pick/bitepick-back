@@ -10,6 +10,7 @@ import com.magambell.server.common.exception.DuplicateException;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.common.exception.NotFoundException;
 import com.magambell.server.common.security.CustomUserDetails;
+import com.magambell.server.rewardcode.app.port.in.SignupRewardUseCase;
 import com.magambell.server.user.app.dto.OAuthUserInfo;
 import com.magambell.server.user.app.port.in.dto.UserDTO;
 import com.magambell.server.user.app.port.in.dto.UserSocialAccountDTO;
@@ -36,15 +37,18 @@ public class AuthService implements AuthUseCase {
     private final UserQueryPort userQueryPort;
     private final UserCommandPort userCommandPort;
     private final JwtService jwtService;
+    private final SignupRewardUseCase signupRewardUseCase;
 
     public AuthService(final List<OAuthClient> oAuthClients, final UserQueryPort userQueryPort,
                        final UserCommandPort userCommandPort,
-                   final JwtService jwtService) {
+                       final JwtService jwtService,
+                       final SignupRewardUseCase signupRewardUseCase) {
         this.oAuthClientMap = oAuthClients.stream()
                 .collect(Collectors.toMap(OAuthClient::getProviderType, Function.identity()));
         this.userQueryPort = userQueryPort;
         this.userCommandPort = userCommandPort;
         this.jwtService = jwtService;
+        this.signupRewardUseCase = signupRewardUseCase;
     }
 
     @Transactional
@@ -139,7 +143,9 @@ public class AuthService implements AuthUseCase {
                 request.signupSource(),
                 signupSourceDetail);
 
-        return userCommandPort.registerBySocial(userSocialAccountDTO);
+        User user = userCommandPort.registerBySocial(userSocialAccountDTO);
+        signupRewardUseCase.completeSignup(user.getId(), request.referralCode());
+        return user;
     }
 
     private void validateSignUpFields(final String nickName, final UserRole userRole, final String phoneNumber) {

@@ -158,16 +158,23 @@ public class CouponPolicyTerms {
         if (issuedAt == null) {
             throw new InvalidRequestException(ErrorCode.INVALID_MEMBER_COUPON);
         }
+        if (isExpiredAt(issuedAt)) {
+            throw new InvalidRequestException(ErrorCode.COUPON_ALREADY_EXPIRED);
+        }
+        return expiresAtFor(issuedAt);
+    }
+
+    /** 이 시각에 발급하면 이미 사용 기한이 지난 쿠폰이 되는지 확인한다. */
+    public boolean isExpiredAt(LocalDateTime issuedAt) {
+        return !issuedAt.isBefore(expiresAtFor(issuedAt));
+    }
+
+    private LocalDateTime expiresAtFor(LocalDateTime issuedAt) {
         ZoneId korea = ZoneId.of("Asia/Seoul");
         LocalDate expiryDate = validityType == CouponValidityType.FIXED_DATE
                 ? fixedExpiryDate
                 : issuedAt.atOffset(ZoneOffset.UTC).atZoneSameInstant(korea).toLocalDate().plusDays(validityDays);
-        LocalDateTime expiresAt = expiryDate.plusDays(1).atStartOfDay(korea)
-                .withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
-        if (!issuedAt.isBefore(expiresAt)) {
-            throw new InvalidRequestException(ErrorCode.COUPON_ALREADY_EXPIRED);
-        }
-        return expiresAt;
+        return expiryDate.plusDays(1).atStartOfDay(korea).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
     }
 
     public boolean isApplicableTo(int orderAmount) {

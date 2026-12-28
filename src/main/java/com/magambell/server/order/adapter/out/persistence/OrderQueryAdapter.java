@@ -4,6 +4,7 @@ import com.magambell.server.common.annotation.Adapter;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.NotFoundException;
 import com.magambell.server.order.app.port.out.OrderQueryPort;
+import com.magambell.server.order.app.port.out.response.CompletedOrderDTO;
 import com.magambell.server.order.app.port.out.response.OrderDetailDTO;
 import com.magambell.server.order.app.port.out.response.OrderListDTO;
 import com.magambell.server.order.app.port.out.response.OrderStoreListDTO;
@@ -13,7 +14,9 @@ import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.order.domain.repository.OrderRepository;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +38,11 @@ public class OrderQueryAdapter implements OrderQueryPort {
                                                      final LocalDateTime endExclusive,
                                                      final Long afterOrderId, final int limit) {
         return orderRepository.findReviewReminderOrderIdsAfter(startInclusive, endExclusive, afterOrderId, limit);
+    }
+
+    @Override
+    public Optional<CompletedOrderDTO> findFirstCompletedOrder(final Long customerId) {
+        return orderRepository.findCompletedOrders(customerId, Limit.of(1)).stream().findFirst();
     }
 
     @Override

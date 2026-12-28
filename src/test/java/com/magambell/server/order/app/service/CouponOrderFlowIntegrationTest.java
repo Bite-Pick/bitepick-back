@@ -72,6 +72,7 @@ import com.magambell.server.payment.app.service.PaymentRefundService;
 import com.magambell.server.payment.app.service.PaymentService;
 import com.magambell.server.payment.domain.enums.PaymentStatus;
 import com.magambell.server.payment.infra.PortOnePaymentResponse;
+import com.magambell.server.rewardcode.app.port.in.RewardRevocationUseCase;
 import com.magambell.server.stock.adapter.out.persistence.StockCommandAdapter;
 import com.magambell.server.stock.adapter.out.persistence.StockQueryAdapter;
 import com.magambell.server.stock.app.service.StockService;
@@ -136,6 +137,7 @@ class CouponOrderFlowIntegrationTest {
     @Autowired private PaymentUseCase paymentUseCase;
     @Autowired private PaymentReconciliationUseCase reconciliation;
     @Autowired private FakePortOne portOne;
+    @MockBean private RewardRevocationUseCase rewardRevocationUseCase;
     @MockBean private NotificationUseCase notificationUseCase;
     @MockBean(name = "couponClock") private Clock clock;
 

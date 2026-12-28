@@ -11,6 +11,7 @@ import com.magambell.server.auth.domain.ProviderType;
 import com.magambell.server.auth.domain.model.JwtToken;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
+import com.magambell.server.rewardcode.app.port.in.SignupRewardUseCase;
 import com.magambell.server.user.app.dto.OAuthUserInfo;
 import com.magambell.server.user.app.port.in.dto.UserSocialAccountDTO;
 import com.magambell.server.user.app.port.out.OAuthClient;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +54,9 @@ class AuthServiceTest {
     @Autowired
     private UserCommandPort userCommandPort;
 
+    @Mock
+    private SignupRewardUseCase signupRewardUseCase;
+
     private AuthService testService;
 
     @BeforeEach
@@ -70,7 +75,8 @@ class AuthServiceTest {
                 kakaoOAuthClients,
                 userQueryPort,
                 userCommandPort,
-                jwtService
+                jwtService,
+                signupRewardUseCase
         );
     }
 
@@ -81,7 +87,7 @@ class AuthServiceTest {
         // given
         String signupSourceDetail = signupSource == SignupSource.OTHER ? "친구 소개" : null;
         SocialLoginServiceRequest socialLoginServiceRequest = new SocialLoginServiceRequest(ProviderType.KAKAO, "test",
-                "이름", "닉네임", "01012341234", UserRole.CUSTOMER, signupSource, signupSourceDetail);
+                "이름", "닉네임", "01012341234", UserRole.CUSTOMER, signupSource, signupSourceDetail, null);
 
         // when
         testService.loginOrSignUp(socialLoginServiceRequest);
@@ -100,7 +106,7 @@ class AuthServiceTest {
     @Test
     void kakaoSignUpWithoutSignupSource() {
         SocialLoginServiceRequest request = new SocialLoginServiceRequest(ProviderType.KAKAO, "test",
-                "이름", "닉네임", "01012341234", UserRole.CUSTOMER, null, null);
+                "이름", "닉네임", "01012341234", UserRole.CUSTOMER, null, null, null);
 
         assertThatThrownBy(() -> testService.loginOrSignUp(request))
                 .isInstanceOf(InvalidRequestException.class)
@@ -111,7 +117,7 @@ class AuthServiceTest {
     @Test
     void kakaoSignUpOtherWithoutDetail() {
         SocialLoginServiceRequest request = new SocialLoginServiceRequest(ProviderType.KAKAO, "test",
-                "이름", "닉네임", "01012341234", UserRole.CUSTOMER, SignupSource.OTHER, null);
+                "이름", "닉네임", "01012341234", UserRole.CUSTOMER, SignupSource.OTHER, null, null);
 
         assertThatThrownBy(() -> testService.loginOrSignUp(request))
                 .isInstanceOf(InvalidRequestException.class)
@@ -122,7 +128,7 @@ class AuthServiceTest {
     @Test
     void kakaoSignUpNonOtherWithDetail() {
         SocialLoginServiceRequest request = new SocialLoginServiceRequest(ProviderType.KAKAO, "test",
-                "이름", "닉네임", "01012341234", UserRole.CUSTOMER, SignupSource.SEARCH, "검색");
+                "이름", "닉네임", "01012341234", UserRole.CUSTOMER, SignupSource.SEARCH, "검색", null);
 
         assertThatThrownBy(() -> testService.loginOrSignUp(request))
                 .isInstanceOf(InvalidRequestException.class)

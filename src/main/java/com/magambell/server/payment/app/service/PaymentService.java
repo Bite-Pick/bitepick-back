@@ -24,6 +24,7 @@ import com.magambell.server.payment.app.port.out.PortOnePort;
 import com.magambell.server.payment.domain.entity.Payment;
 import com.magambell.server.payment.domain.enums.PaymentCompletionType;
 import com.magambell.server.payment.infra.PortOnePaymentResponse;
+import com.magambell.server.rewardcode.app.port.in.RewardRevocationUseCase;
 import com.magambell.server.stock.app.port.in.StockUseCase;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,7 @@ public class PaymentService implements PaymentUseCase, PaymentResultUseCase {
     private final NotificationUseCase notificationUseCase;
     private final CouponPaymentUseCase couponPaymentUseCase;
     private final CouponCancellationUseCase couponCancellationUseCase;
+    private final RewardRevocationUseCase rewardRevocationUseCase;
     private final PaymentRefundUseCase paymentRefundUseCase;
     private final OrderCancellationUseCase orderCancellationUseCase;
 
@@ -132,6 +134,7 @@ public class PaymentService implements PaymentUseCase, PaymentResultUseCase {
         }
         var confirmation = paymentRefundUseCase.confirmWebhook(payment, response);
         couponCancellationUseCase.restoreAfterCancellation(payment.getOrder());
+        rewardRevocationUseCase.revokeForCanceledOrder(payment.getOrder().getId());
         stockUseCase.restoreStockIfNecessary(payment);
         if (confirmation.rejectReason() != null) {
             payment.getOrder().rejected(confirmation.rejectReason());

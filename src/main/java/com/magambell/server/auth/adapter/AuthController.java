@@ -31,7 +31,7 @@ public class AuthController {
 
     private final AuthUseCase authUseCase;
 
-    @Operation(summary = "oAuth 회원가입 및 로그인")
+    @Operation(summary = "oAuth 회원가입 및 로그인", description = "신규 고객이면 개인 추천코드를 자동 발급합니다. referralCode는 신규 고객 가입에서만 적용하며, 등록할 수 없는 코드이면 가입하지 않습니다.")
     @ApiResponse(responseCode = "200", content = {@Content(schema = @Schema(implementation = BaseResponse.class))})
     @PostMapping("/oauth/login")
     public Response<BaseResponse> oauthLogin(@RequestBody @Validated final SocialLoginRequest request,

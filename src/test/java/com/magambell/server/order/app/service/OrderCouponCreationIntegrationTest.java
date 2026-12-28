@@ -30,6 +30,7 @@ import com.magambell.server.payment.adapter.out.persistence.PaymentRefundJournal
 import com.magambell.server.payment.domain.entity.PaymentRefund;
 import com.magambell.server.payment.domain.enums.RefundStatus;
 import com.magambell.server.coupon.app.service.CouponCancellationService;
+import com.magambell.server.rewardcode.app.port.in.RewardRevocationUseCase;
 import com.magambell.server.stock.app.service.StockService;
 import com.magambell.server.stock.adapter.out.persistence.StockQueryAdapter;
 import com.magambell.server.stock.adapter.out.persistence.StockCommandAdapter;
@@ -130,6 +131,7 @@ class OrderCouponCreationIntegrationTest {
     @Autowired private PaymentUseCase paymentUseCase;
     @Autowired private PaymentCompleteUseCase paymentCompleteUseCase;
     @SpyBean private PaymentCommandAdapter paymentCommandAdapter;
+    @MockBean private RewardRevocationUseCase rewardRevocationUseCase;
     @MockBean private OrderQueryPort orderQueryPort;
     @Autowired private OrderRepository orderRepository;
     @SpyBean private StockService stockService;
