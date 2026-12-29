@@ -1,15 +1,20 @@
 package com.magambell.server.supporters.adapter;
 
+import com.magambell.server.common.PageQueryRequest;
 import com.magambell.server.common.PageResponse;
 import com.magambell.server.common.Response;
 import com.magambell.server.common.swagger.BaseResponse;
 import com.magambell.server.supporters.adapter.in.web.CreateSupportersTeamRequest;
 import com.magambell.server.supporters.adapter.in.web.EditSupportersTeamRequest;
+import com.magambell.server.supporters.adapter.in.web.MemberPerformanceRequest;
 import com.magambell.server.supporters.adapter.in.web.SupportersKeywordRequest;
 import com.magambell.server.supporters.adapter.out.persistence.SupportersCandidateResponse;
+import com.magambell.server.supporters.adapter.out.persistence.SupportersMemberPerformanceResponse;
+import com.magambell.server.supporters.adapter.out.persistence.SupportersTeamPerformanceResponse;
 import com.magambell.server.supporters.adapter.out.persistence.SupportersTeamResponse;
 import com.magambell.server.supporters.adapter.out.persistence.SupportersTeamSummaryResponse;
 import com.magambell.server.supporters.app.port.in.SupportersCandidateUseCase;
+import com.magambell.server.supporters.app.port.in.SupportersPerformanceUseCase;
 import com.magambell.server.supporters.app.port.in.SupportersTeamUseCase;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,6 +40,7 @@ public class AdminSupportersController {
 
     private final SupportersCandidateUseCase supportersCandidateUseCase;
     private final SupportersTeamUseCase supportersTeamUseCase;
+    private final SupportersPerformanceUseCase supportersPerformanceUseCase;
 
     @Operation(summary = "서포터즈로 선택할 고객 검색", description = "이름·닉네임·이메일·개인 추천코드로 검색합니다. 탈퇴했거나 이미 팀에 소속된 고객은 제외합니다.")
     @GetMapping("/candidates")
@@ -79,5 +85,23 @@ public class AdminSupportersController {
     public Response<BaseResponse> endTeam(@PathVariable final Long teamId) {
         supportersTeamUseCase.endTeam(teamId);
         return new Response<>();
+    }
+
+    @Operation(summary = "서포터즈 회원별 성과 조회", description = "현재 소속 회원의 개인 추천코드로 지급된 누적 1차·2차 보상 횟수를 제공합니다. 쿠폰 장수가 아닌 추천 건수이며, 팀 등록 전 실적을 포함하고 바이트픽 코드 실적은 제외합니다.")
+    @GetMapping("/performance/members")
+    public Response<PageResponse<SupportersMemberPerformanceResponse>> getMemberPerformances(
+            @ModelAttribute @Validated final MemberPerformanceRequest request) {
+        return new Response<>(PageResponse.from(
+                supportersPerformanceUseCase.getMemberPerformances(request.teamId(), request.page(), request.size()),
+                SupportersMemberPerformanceResponse::from));
+    }
+
+    @Operation(summary = "서포터즈 팀별 성과 조회", description = "활동 중인 팀별로 현재 소속 회원의 누적 1차·2차 보상 횟수 합계를 제공합니다.")
+    @GetMapping("/performance/teams")
+    public Response<PageResponse<SupportersTeamPerformanceResponse>> getTeamPerformances(
+            @ModelAttribute @Validated final PageQueryRequest request) {
+        return new Response<>(PageResponse.from(
+                supportersPerformanceUseCase.getTeamPerformances(request.page(), request.size()),
+                SupportersTeamPerformanceResponse::from));
     }
 }
