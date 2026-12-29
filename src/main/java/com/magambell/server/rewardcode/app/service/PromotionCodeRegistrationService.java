@@ -92,6 +92,7 @@ public class PromotionCodeRegistrationService implements PromotionCodeRegistrati
             return CodeRegistrationDTO.of(registrationQueryPort.getCommitted(userId, rewardCode.getId()),
                     rewardCode.getCode(), false, issued.coupon());
         }
+        validateUnchanged(rewardCode, policy.policyId(), now);
         if (!rewardCodeCommandPort.tryIncreaseIssuedCount(rewardCode.getId())) {
             throw new InvalidRequestException(ErrorCode.REWARD_CODE_LIMIT_REACHED);
         }
@@ -100,5 +101,15 @@ public class PromotionCodeRegistrationService implements PromotionCodeRegistrati
                 RewardRecipientRole.REGISTRANT, policy.policyId(), policy.versionNumber(),
                 issued.coupon().memberCouponId(), now));
         return CodeRegistrationDTO.of(registration, rewardCode.getCode(), true, issued.coupon());
+    }
+
+    /** 쿠폰을 발급하는 동안 관리자가 코드를 중단하거나 설정을 바꿨으면, 바뀐 내용을 기준으로 등록을 거부한다. */
+    private void validateUnchanged(RewardCode rewardCode, Long issuedPolicyId, LocalDateTime now) {
+        String requestedCode = rewardCode.getCode();
+        rewardCodeQueryPort.lockAndRefresh(rewardCode);
+        if (!rewardCode.isSameReward(requestedCode, issuedPolicyId)) {
+            throw new InvalidRequestException(ErrorCode.REWARD_CODE_CHANGED);
+        }
+        rewardCode.validateRegistrable(now);
     }
 }

@@ -14,6 +14,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -36,7 +37,8 @@ public class RewardCode extends BaseTimeEntity {
     @Column(name = "reward_code_id")
     private Long id;
 
-    @Column(nullable = false, length = 20, updatable = false)
+    // 바이트픽 코드는 첫 등록 전까지만 바꿀 수 있다. 개인 코드는 바꾸지 않는다.
+    @Column(nullable = false, length = 20)
     private String code;
 
     @Enumerated(EnumType.STRING)
@@ -47,8 +49,7 @@ public class RewardCode extends BaseTimeEntity {
     @Column(name = "owner_id", updatable = false)
     private Long ownerId;
 
-    // 바이트픽 코드가 지급할 쿠폰 정책. 개인 코드는 null이다.
-    @Column(updatable = false)
+    // 바이트픽 코드가 지급할 쿠폰 정책. 첫 등록 전까지만 바꿀 수 있으며, 개인 코드는 null이다.
     private Long couponPolicyId;
 
     @Column(nullable = false)
@@ -82,16 +83,45 @@ public class RewardCode extends BaseTimeEntity {
 
     public static RewardCode promotion(RewardCodeText code, Long couponPolicyId, LocalDateTime startsAt,
                                        LocalDateTime endsAt, Integer issuanceLimit) {
-        if (code == null || couponPolicyId == null || couponPolicyId <= 0
-                || (startsAt != null && endsAt != null && !startsAt.isBefore(endsAt))
-                || (issuanceLimit != null && issuanceLimit <= 0)) {
-            throw new InvalidRequestException(ErrorCode.INVALID_REWARD_CODE);
-        }
+        validateSetting(code, couponPolicyId, startsAt, endsAt, issuanceLimit);
         RewardCode rewardCode = new RewardCode(code, RewardCodeType.PROMOTION, null, couponPolicyId);
         rewardCode.registrationStartsAt = startsAt;
         rewardCode.registrationEndsAt = endsAt;
         rewardCode.issuanceLimit = issuanceLimit;
         return rewardCode;
+    }
+
+    /** 발급 수량을 정확히 비교하도록 이 코드를 잠근 뒤 호출한다. */
+    public void changeSetting(RewardCodeText code, Long couponPolicyId, LocalDateTime startsAt, LocalDateTime endsAt,
+                              Integer issuanceLimit) {
+        validateSetting(code, couponPolicyId, startsAt, endsAt, issuanceLimit);
+        if (codeType != RewardCodeType.PROMOTION) {
+            throw new InvalidRequestException(ErrorCode.INVALID_REWARD_CODE_SETTING);
+        }
+        if (issuedCount > 0 && !isSameReward(code.value(), couponPolicyId)) {
+            throw new InvalidRequestException(ErrorCode.REWARD_CODE_ALREADY_REGISTERED);
+        }
+        if (issuanceLimit != null && issuanceLimit < issuedCount) {
+            throw new InvalidRequestException(ErrorCode.REWARD_CODE_LIMIT_BELOW_ISSUED);
+        }
+        this.code = code.value();
+        this.couponPolicyId = couponPolicyId;
+        this.registrationStartsAt = startsAt;
+        this.registrationEndsAt = endsAt;
+        this.issuanceLimit = issuanceLimit;
+    }
+
+    private static void validateSetting(RewardCodeText code, Long couponPolicyId, LocalDateTime startsAt,
+                                        LocalDateTime endsAt, Integer issuanceLimit) {
+        if (code == null || couponPolicyId == null || couponPolicyId <= 0
+                || (startsAt != null && endsAt != null && !startsAt.isBefore(endsAt))
+                || (issuanceLimit != null && issuanceLimit <= 0)) {
+            throw new InvalidRequestException(ErrorCode.INVALID_REWARD_CODE_SETTING);
+        }
+    }
+
+    public boolean isSameReward(String code, Long couponPolicyId) {
+        return this.code.equals(code) && Objects.equals(this.couponPolicyId, couponPolicyId);
     }
 
     public void deactivate() {

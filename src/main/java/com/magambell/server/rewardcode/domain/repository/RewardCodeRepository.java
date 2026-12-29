@@ -1,6 +1,7 @@
 package com.magambell.server.rewardcode.domain.repository;
 
 import com.magambell.server.rewardcode.domain.entity.RewardCode;
+import com.magambell.server.rewardcode.domain.enums.RewardCodeType;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -12,6 +13,8 @@ public interface RewardCodeRepository extends JpaRepository<RewardCode, Long> {
     Optional<RewardCode> findByOwnerId(Long ownerId);
 
     Optional<RewardCode> findByCode(String code);
+
+    Optional<RewardCode> findByIdAndCodeType(Long id, RewardCodeType codeType);
 
     boolean existsByCode(String code);
 
