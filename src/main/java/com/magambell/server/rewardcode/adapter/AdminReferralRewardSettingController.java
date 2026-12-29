@@ -35,7 +35,7 @@ public class AdminReferralRewardSettingController {
         return new Response<>(ReferralRewardSettingResponse.from(settingUseCase.createVersion(request.toService())));
     }
 
-    @Operation(summary = "현재 친구 추천 혜택 설정 조회", description = "아직 설정이 없으면 404로 응답합니다.")
+    @Operation(summary = "현재 친구 추천 혜택 설정 조회", description = "아직 설정이 없으면 400과 REFERRAL_REWARD_SETTING_NOT_FOUND 코드로 응답합니다.")
     @GetMapping("/current")
     public Response<ReferralRewardSettingResponse> getCurrent() {
         return new Response<>(ReferralRewardSettingResponse.from(settingUseCase.getCurrent()));
