@@ -60,6 +60,8 @@ public enum ErrorCode {
     REWARD_CODE_INACTIVE("사용이 중단된 코드입니다."),
     REWARD_CODE_OUTSIDE_PERIOD("코드를 등록할 수 있는 기간이 아닙니다."),
     INVALID_REFERRAL_REWARD_SETTING("친구 추천 혜택 설정이 올바르지 않습니다."),
+    REFERRAL_REWARD_SETTING_NOT_FOUND("친구 추천 혜택 설정을 찾을 수 없습니다."),
+    REFERRAL_REWARD_SETTING_CONFLICT("다른 관리자가 먼저 설정을 변경했습니다. 현재 설정을 확인한 뒤 다시 시도해 주세요."),
     INVALID_CODE_REGISTRATION("코드 등록 정보가 올바르지 않습니다."),
     SELF_REFERRAL_NOT_ALLOWED("본인의 추천코드는 등록할 수 없습니다."),
     REWARD_CODE_NOT_FOUND("존재하지 않는 코드입니다."),
