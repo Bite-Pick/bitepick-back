@@ -8,7 +8,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface SupportersMemberRepository extends JpaRepository<SupportersMember, Long> {
+public interface SupportersMemberRepository extends JpaRepository<SupportersMember, Long>,
+        SupportersMemberRepositoryCustom {
 
     @Query("select m.userId from SupportersMember m where m.team.id = :teamId")
     List<Long> findUserIdsByTeamId(@Param("teamId") Long teamId);
