@@ -13,6 +13,12 @@ public interface CouponRewardUseCase {
     /** 지금 지급할 수 있는 정책의 최신 버전을 반환한다. 중단·기간 외·만료 정책이면 예외가 발생한다. */
     CouponPolicyDTO getIssuablePolicy(Long policyId);
 
+    /**
+     * 나중에 지급할 보상에 연결할 수 있는 정책인지 확인한다. getIssuablePolicy와 달리 발급 기간이 아직 시작되지 않은
+     * 정책도 허용한다.
+     */
+    void validateLinkable(Long policyId);
+
     /** 지정한 정책 버전으로 모두 지급한다. 하나라도 지급할 수 없으면 예외로 호출자 트랜잭션 전체를 되돌린다. */
     List<RewardCouponDTO> issueRewards(List<IssueRewardCouponServiceRequest> requests);
 

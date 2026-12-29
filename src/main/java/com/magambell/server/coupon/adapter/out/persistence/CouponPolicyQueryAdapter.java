@@ -3,6 +3,7 @@ package com.magambell.server.coupon.adapter.out.persistence;
 import com.magambell.server.common.annotation.Adapter;
 import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.NotFoundException;
+import com.magambell.server.coupon.app.port.in.request.CouponPolicyListServiceRequest;
 import com.magambell.server.coupon.app.port.out.CouponPolicyQueryPort;
 import com.magambell.server.coupon.domain.entity.CouponPolicy;
 import com.magambell.server.coupon.domain.entity.CouponPolicyVersion;
@@ -10,7 +11,10 @@ import com.magambell.server.coupon.domain.repository.CouponPolicyRepository;
 import com.magambell.server.coupon.domain.repository.CouponPolicyVersionRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 @Adapter
 @RequiredArgsConstructor
@@ -49,6 +53,21 @@ public class CouponPolicyQueryAdapter implements CouponPolicyQueryPort {
     public CouponPolicyVersion findVersion(Long policyId, int versionNumber) {
         return versionRepository.findByPolicyIdAndVersionNumber(policyId, versionNumber)
                 .orElseThrow(() -> new NotFoundException(ErrorCode.COUPON_POLICY_VERSION_NOT_FOUND));
+    }
+
+    @Override
+    public Page<CouponPolicyVersion> searchLatestVersions(CouponPolicyListServiceRequest request) {
+        return versionRepository.searchLatestVersions(request, PageRequest.of(request.page() - 1, request.size()));
+    }
+
+    @Override
+    public List<CouponPolicyVersion> findLatestVersions(List<Long> policyIds) {
+        return versionRepository.findLatestVersions(policyIds);
+    }
+
+    @Override
+    public List<CouponPolicyVersion> findAllVersions(Long policyId) {
+        return versionRepository.findAllVersions(policyId);
     }
 
     @Override

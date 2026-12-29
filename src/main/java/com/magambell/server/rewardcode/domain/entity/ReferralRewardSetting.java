@@ -11,6 +11,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
@@ -70,6 +71,11 @@ public class ReferralRewardSetting extends BaseTimeEntity {
         this.registrationRegistrantPolicyId = registrationRegistrantPolicyId;
         this.firstOrderInviterPolicyId = firstOrderInviterPolicyId;
         this.firstOrderRegistrantPolicyId = firstOrderRegistrantPolicyId;
+    }
+
+    public List<Long> policyIds() {
+        return Stream.of(registrationInviterPolicyId, registrationRegistrantPolicyId,
+                firstOrderInviterPolicyId, firstOrderRegistrantPolicyId).filter(Objects::nonNull).distinct().toList();
     }
 
     /** 지급 대상이 아니면 null을 반환한다. */

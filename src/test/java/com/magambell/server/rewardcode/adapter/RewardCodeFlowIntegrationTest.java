@@ -77,16 +77,19 @@ class RewardCodeFlowIntegrationTest {
     @MockBean private NotificationUseCase notificationUseCase;
 
     private String ownerToken;
+    private String adminToken;
     private Goods goods;
 
     @BeforeEach
     void setUp() {
         User owner = user("flow-owner", UserRole.OWNER);
+        User admin = user("flow-admin", UserRole.ADMIN);
         Long registrationPolicy = createPolicy(1000);
         Long firstOrderPolicy = createPolicy(500);
         Long promotionPolicy = createPolicy(700);
         tx(() -> {
             entityManager.persist(owner);
+            entityManager.persist(admin);
             Store store = new RegisterStoreDTO("테스트 매장", "서울", 37.5, 127.0, "대표", "01012345678", "123123",
                     Bank.KB국민, "123456", List.of(), Approved.APPROVED, owner, null, null).toEntity();
             owner.addStore(store);
@@ -102,11 +105,12 @@ class RewardCodeFlowIntegrationTest {
             entityManager.persist(RewardCode.promotion(new RewardCodeText("WELCOME"), promotionPolicy, null, null, 1));
         });
         ownerToken = jwtService.createJwtToken(owner.getId(), UserRole.OWNER).accessToken();
+        adminToken = jwtService.createJwtToken(admin.getId(), UserRole.ADMIN).accessToken();
     }
 
     @AfterEach
     void cleanCommittedFixtures() {
-        tx(() -> List.of("RewardGrant", "Referral", "CodeRegistration", "RewardCode", "ReferralRewardSetting", "PaymentRefund",
+        tx(() -> List.of("SupportersMember", "SupportersTeam", "RewardGrant", "Referral", "CodeRegistration", "RewardCode", "ReferralRewardSetting", "PaymentRefund",
                         "CouponHistory", "Payment", "OrderGoods", "Order", "MemberCoupon", "CouponPolicyVersion", "CouponPolicy",
                         "StockHistory", "Stock", "Goods", "Store", "RefreshToken", "UserEmail", "User")
                 .forEach(name -> entityManager.createQuery("delete from " + name).executeUpdate()));
@@ -121,6 +125,12 @@ class RewardCodeFlowIntegrationTest {
         assertThat(discounts(inviter)).containsExactly(1000);
         assertThat(discounts(friend)).containsExactly(1000);
 
+        // 추천 실적이 생긴 뒤 서포터즈로 등록해도 이전 실적이 집계된다.
+        String inviterId = data(get("/api/v1/admin/supporters/candidates").param("keyword", code), adminToken)
+                .at("/content/0/userId").asText();
+        data(json(post("/api/v1/admin/supporters/teams"), Map.of("name", "A팀", "userIds", List.of(inviterId))), adminToken);
+        assertPerformance(1, 0);
+
         // 가입 보상으로 받은 쿠폰을 첫 주문에 사용한다.
         long couponId = coupons(friend).get(0).get("memberCouponId").asLong();
         String merchantUid = data(json(post("/api/v1/order"), Map.of("goodsId", goods.getId(), "quantity", 1, "totalPrice", 5000,
@@ -132,11 +142,14 @@ class RewardCodeFlowIntegrationTest {
         assertThat(discounts(inviter)).containsExactly(1000);
         perform(patch("/api/v1/order/completed/" + orderId), ownerToken, 200);
         assertThat(discounts(inviter)).containsExactlyInAnyOrder(1000, 500);
+        assertPerformance(1, 1);
         assertThat(coupons(friend).get(0).get("status").asText()).isEqualTo("USED");
 
         paymentResult(merchantUid, PaymentStatus.CANCELLED, "Cancelled");
         assertThat(discounts(inviter)).containsExactly(1000);
         assertThat(coupons(friend).get(0).get("status").asText()).isEqualTo("AVAILABLE");
+        // 환불로 회수한 보상도 지급 횟수에는 남는다.
+        assertPerformance(1, 1);
     }
 
     @Test
@@ -145,10 +158,10 @@ class RewardCodeFlowIntegrationTest {
         verifyEmail("friend");
         JsonNode rejected = perform(json(post("/api/v1/user/register"), signUpBody("friend", "NONE2222")), null, 400);
         assertThat(rejected.toString()).contains("REWARD_CODE_NOT_FOUND");
-        assertThat(count("User")).isEqualTo(1);
+        assertThat(count("User")).isEqualTo(2);
 
         perform(json(post("/api/v1/user/register"), signUpBody("friend", null)), null, 200);
-        assertThat(count("User")).isEqualTo(2);
+        assertThat(count("User")).isEqualTo(3);
     }
 
     @Test
@@ -196,6 +209,14 @@ class RewardCodeFlowIntegrationTest {
         assertThat(count("Referral")).isEqualTo(4);
         assertThat(coupons(inviter)).hasSize(4);
         assertThat(count("MemberCoupon")).isEqualTo(8);
+    }
+
+    private void assertPerformance(int first, int second) throws Exception {
+        for (String target : List.of("members", "teams")) {
+            JsonNode performance = data(get("/api/v1/admin/supporters/performance/" + target), adminToken).at("/content/0");
+            assertThat(performance.get("firstRewardCount").asInt()).isEqualTo(first);
+            assertThat(performance.get("secondRewardCount").asInt()).isEqualTo(second);
+        }
     }
 
     private String signUp(String name, String referralCode) throws Exception {

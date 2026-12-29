@@ -7,6 +7,8 @@ import com.magambell.server.rewardcode.domain.repository.ReferralRepository;
 import com.magambell.server.rewardcode.domain.repository.ReferralRewardSettingRepository;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
 @Adapter
 @RequiredArgsConstructor
@@ -29,5 +31,15 @@ public class ReferralQueryAdapter implements ReferralQueryPort {
     @Override
     public Optional<ReferralRewardSetting> findLatestSetting() {
         return settingRepository.findFirstByOrderByVersionNumberDesc();
+    }
+
+    @Override
+    public Optional<ReferralRewardSetting> findSetting(int versionNumber) {
+        return settingRepository.findByVersionNumber(versionNumber);
+    }
+
+    @Override
+    public Page<ReferralRewardSetting> findSettings(int page, int size) {
+        return settingRepository.findAllByOrderByVersionNumberDesc(PageRequest.of(page - 1, size));
     }
 }

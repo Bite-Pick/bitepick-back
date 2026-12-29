@@ -66,14 +66,25 @@ public class CouponRewardService implements CouponRewardUseCase {
     @Override
     public CouponPolicyDTO getIssuablePolicy(Long policyId) {
         CouponPolicyDTO policy = couponPolicyUseCase.getPolicy(policyId);
+        validateIssuableAt(policy, now());
+        return policy;
+    }
+
+    @Override
+    public void validateLinkable(Long policyId) {
+        CouponPolicyDTO policy = couponPolicyUseCase.getPolicy(policyId);
+        LocalDateTime now = now();
+        LocalDateTime startsAt = policy.terms().getIssuanceStartsAt();
+        validateIssuableAt(policy, startsAt != null && startsAt.isAfter(now) ? startsAt : now);
+    }
+
+    private void validateIssuableAt(CouponPolicyDTO policy, LocalDateTime time) {
         validateRepeatable(policy.issuanceMode());
         if (!policy.issuanceEnabled()) {
             throw new InvalidRequestException(ErrorCode.COUPON_ISSUANCE_DISABLED);
         }
-        LocalDateTime now = now();
-        policy.terms().validateIssuanceTime(now);
-        policy.terms().calculateExpiresAt(now);
-        return policy;
+        policy.terms().validateIssuanceTime(time);
+        policy.terms().calculateExpiresAt(time);
     }
 
     @Override
