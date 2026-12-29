@@ -6,7 +6,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface CouponPolicyVersionRepository extends JpaRepository<CouponPolicyVersion, Long> {
+public interface CouponPolicyVersionRepository extends JpaRepository<CouponPolicyVersion, Long>,
+        CouponPolicyVersionRepositoryCustom {
 
     Optional<CouponPolicyVersion> findByPolicyIdAndVersionNumber(Long policyId, int versionNumber);
 

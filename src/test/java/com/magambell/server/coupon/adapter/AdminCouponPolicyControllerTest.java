@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -16,11 +17,14 @@ import com.magambell.server.auth.app.service.JwtService;
 import com.magambell.server.common.security.SecurityConfig;
 import com.magambell.server.coupon.app.port.in.CouponPolicyUseCase;
 import com.magambell.server.coupon.app.port.in.dto.CouponPolicyDTO;
+import com.magambell.server.coupon.app.port.in.request.CouponPolicyListServiceRequest;
 import com.magambell.server.coupon.app.port.in.request.CreateCouponPolicyServiceRequest;
 import com.magambell.server.coupon.domain.entity.CouponPolicyTerms;
+import com.magambell.server.coupon.domain.enums.CouponDiscountType;
 import com.magambell.server.coupon.domain.enums.CouponIssuanceMode;
 import com.magambell.server.user.domain.enums.UserRole;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,6 +35,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -122,6 +128,26 @@ class AdminCouponPolicyControllerTest {
         authenticate(role);
         mockMvc.perform(json(patch(PATH + "/7/issuance"), "{\"enabled\":false}")).andExpect(status().isForbidden());
         verifyNoInteractions(couponPolicyUseCase);
+    }
+
+    @Test
+    @DisplayName("목록은 1부터 시작하는 페이지와 검색 조건을 전달하고 페이지 정보를 응답한다")
+    void searchesPolicies() throws Exception {
+        authenticate(UserRole.ADMIN);
+        given(couponPolicyUseCase.searchPolicies(any()))
+                .willReturn(new PageImpl<>(List.of(policy(3)), PageRequest.of(1, 1), 3));
+
+        mockMvc.perform(get(PATH).header("Authorization", TOKEN).param("page", "2").param("size", "1")
+                        .param("keyword", " 신규 ").param("issuanceEnabled", "true").param("discountType", "FIXED_AMOUNT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].versionNumber").value(3))
+                .andExpect(jsonPath("$.data.page").value(2))
+                .andExpect(jsonPath("$.data.totalElements").value(3))
+                .andExpect(jsonPath("$.data.hasNext").value(true));
+        verify(couponPolicyUseCase).searchPolicies(
+                new CouponPolicyListServiceRequest(2, 1, "신규", true, null, CouponDiscountType.FIXED_AMOUNT, null));
+
+        mockMvc.perform(get(PATH).header("Authorization", TOKEN).param("size", "101")).andExpect(status().isBadRequest());
     }
 
     private CouponPolicyDTO policy(int version) {

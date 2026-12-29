@@ -4,12 +4,15 @@ import com.magambell.server.common.enums.ErrorCode;
 import com.magambell.server.common.exception.InvalidRequestException;
 import com.magambell.server.coupon.app.port.in.CouponPolicyUseCase;
 import com.magambell.server.coupon.app.port.in.dto.CouponPolicyDTO;
+import com.magambell.server.coupon.app.port.in.request.CouponPolicyListServiceRequest;
 import com.magambell.server.coupon.app.port.in.request.CreateCouponPolicyServiceRequest;
 import com.magambell.server.coupon.app.port.out.CouponPolicyCommandPort;
 import com.magambell.server.coupon.app.port.out.CouponPolicyQueryPort;
 import com.magambell.server.coupon.domain.entity.CouponPolicy;
 import com.magambell.server.coupon.domain.entity.CouponPolicyTerms;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,6 +56,24 @@ public class CouponPolicyService implements CouponPolicyUseCase {
             throw new InvalidRequestException(ErrorCode.INVALID_COUPON_POLICY);
         }
         return CouponPolicyDTO.from(policyQueryPort.findVersion(policyId, versionNumber));
+    }
+
+    @Override
+    public Page<CouponPolicyDTO> searchPolicies(CouponPolicyListServiceRequest request) {
+        return policyQueryPort.searchLatestVersions(request).map(CouponPolicyDTO::from);
+    }
+
+    @Override
+    public List<CouponPolicyDTO> getPolicies(List<Long> policyIds) {
+        return policyIds.isEmpty() ? List.of()
+                : policyQueryPort.findLatestVersions(policyIds).stream().map(CouponPolicyDTO::from).toList();
+    }
+
+    @Override
+    public List<CouponPolicyDTO> getPolicyVersions(Long policyId) {
+        validatePolicyId(policyId);
+        policyQueryPort.findById(policyId);
+        return policyQueryPort.findAllVersions(policyId).stream().map(CouponPolicyDTO::from).toList();
     }
 
     @Override
