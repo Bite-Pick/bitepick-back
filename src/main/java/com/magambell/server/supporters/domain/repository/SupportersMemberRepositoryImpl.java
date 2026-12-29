@@ -5,6 +5,7 @@ import static com.magambell.server.supporters.domain.entity.QSupportersMember.su
 import static com.magambell.server.user.domain.entity.QUser.user;
 
 import com.magambell.server.supporters.app.port.out.response.SupportersCandidateDTO;
+import com.magambell.server.supporters.app.port.out.response.SupportersTeamMemberDTO;
 import com.magambell.server.user.domain.enums.UserRole;
 import com.magambell.server.user.domain.enums.UserStatus;
 import com.querydsl.core.BooleanBuilder;
@@ -48,5 +49,18 @@ public class SupportersMemberRepositoryImpl implements SupportersMemberRepositor
                 .leftJoin(rewardCode).on(rewardCode.ownerId.eq(user.id))
                 .where(where).fetchOne();
         return new PageImpl<>(content, pageable, total == null ? 0L : total);
+    }
+
+    @Override
+    public List<SupportersTeamMemberDTO> findTeamMembers(Long teamId) {
+        return queryFactory
+                .select(Projections.constructor(SupportersTeamMemberDTO.class,
+                        user.id, user.name, user.nickName, user.email, rewardCode.code, user.userStatus))
+                .from(supportersMember)
+                .join(user).on(user.id.eq(supportersMember.userId))
+                .leftJoin(rewardCode).on(rewardCode.ownerId.eq(user.id))
+                .where(supportersMember.team.id.eq(teamId))
+                .orderBy(supportersMember.id.asc())
+                .fetch();
     }
 }

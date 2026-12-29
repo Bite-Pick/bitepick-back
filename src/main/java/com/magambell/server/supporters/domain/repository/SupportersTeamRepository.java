@@ -6,7 +6,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
-public interface SupportersTeamRepository extends JpaRepository<SupportersTeam, Long> {
+public interface SupportersTeamRepository extends JpaRepository<SupportersTeam, Long>, SupportersTeamRepositoryCustom {
 
     Optional<SupportersTeam> findByIdAndEndedAtIsNull(Long id);
 

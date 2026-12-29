@@ -83,6 +83,7 @@ public enum ErrorCode {
     REFERRAL_NOT_AVAILABLE("현재 친구 추천 혜택을 제공하지 않습니다."),
     INVALID_REWARD_GRANT("보상 지급 정보가 올바르지 않습니다."),
     INVALID_SUPPORTERS_TEAM("서포터즈 팀 정보가 올바르지 않습니다."),
+    SUPPORTERS_CUSTOMER_ONLY("활동 중인 고객 회원만 서포터즈로 선택할 수 있습니다."),
     SUPPORTERS_TEAM_NOT_FOUND("활동 중인 서포터즈 팀을 찾을 수 없습니다."),
     SUPPORTERS_MEMBER_ALREADY_ASSIGNED("이미 서포터즈 팀에 소속된 회원이 있습니다."),
     INVALID_CARD_NAME("카드를 선택해 주세요."),
