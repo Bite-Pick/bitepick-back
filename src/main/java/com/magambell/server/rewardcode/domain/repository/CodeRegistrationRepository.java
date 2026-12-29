@@ -6,7 +6,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface CodeRegistrationRepository extends JpaRepository<CodeRegistration, Long> {
+public interface CodeRegistrationRepository extends JpaRepository<CodeRegistration, Long>,
+        CodeRegistrationRepositoryCustom {
 
     Optional<CodeRegistration> findByRegistrantIdAndRewardCodeId(Long registrantId, Long rewardCodeId);
 

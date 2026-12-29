@@ -20,6 +20,8 @@ public record PromotionCodeResponse(
         int issuedCount,
         @Schema(description = "잔여 수량. 한도가 없으면 null")
         Integer remainingCount,
+        @Schema(description = "코드를 등록한 회원 수")
+        long registrantCount,
         @Schema(description = "한국 시간 +09:00")
         OffsetDateTime createdAt
 ) {
@@ -27,7 +29,7 @@ public record PromotionCodeResponse(
         return new PromotionCodeResponse(dto.rewardCodeId().toString(), dto.code(), dto.active(),
                 LinkedCouponPolicyResponse.from(dto.couponPolicy()),
                 KoreanTimeUtility.fromUtc(dto.registrationStartsAt()), KoreanTimeUtility.fromUtc(dto.registrationEndsAt()),
-                dto.issuanceLimit(), dto.issuedCount(), dto.remainingCount(),
+                dto.issuanceLimit(), dto.issuedCount(), dto.remainingCount(), dto.registrantCount(),
                 KoreanTimeUtility.fromServerTime(dto.createdAt()));
     }
 }

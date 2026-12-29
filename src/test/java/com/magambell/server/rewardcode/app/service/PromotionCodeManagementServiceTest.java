@@ -25,13 +25,16 @@ import com.magambell.server.coupon.app.port.out.MemberCouponCommandPort;
 import com.magambell.server.coupon.app.service.CouponPolicyService;
 import com.magambell.server.coupon.app.service.CouponRewardService;
 import com.magambell.server.coupon.domain.enums.CouponIssuanceMode;
+import com.magambell.server.coupon.domain.enums.MemberCouponStatus;
 import com.magambell.server.rewardcode.adapter.out.persistence.CodeRegistrationCommandAdapter;
 import com.magambell.server.rewardcode.adapter.out.persistence.CodeRegistrationQueryAdapter;
 import com.magambell.server.rewardcode.adapter.out.persistence.RewardCodeCommandAdapter;
 import com.magambell.server.rewardcode.adapter.out.persistence.RewardCodeQueryAdapter;
 import com.magambell.server.rewardcode.app.port.in.PromotionCodeManagementUseCase;
+import com.magambell.server.rewardcode.app.port.in.PromotionCodeQueryUseCase;
 import com.magambell.server.rewardcode.app.port.in.PromotionCodeRegistrationUseCase;
 import com.magambell.server.rewardcode.app.port.in.dto.PromotionCodeDTO;
+import com.magambell.server.rewardcode.app.port.in.request.PromotionCodeListServiceRequest;
 import com.magambell.server.rewardcode.app.port.in.request.PromotionCodeSettingServiceRequest;
 import com.magambell.server.rewardcode.domain.entity.RewardCode;
 import com.magambell.server.rewardcode.domain.value.RewardCodeText;
@@ -68,7 +71,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ActiveProfiles("test")
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Import({QuerydslConfig.class, JpaAuditingConfig.class, PromotionCodeManagementService.class,
-        PromotionCodeRegistrationService.class, RewardCodeQueryAdapter.class, RewardCodeCommandAdapter.class,
+        PromotionCodeQueryService.class, PromotionCodeRegistrationService.class, RewardCodeQueryAdapter.class, RewardCodeCommandAdapter.class,
         CodeRegistrationQueryAdapter.class, CodeRegistrationCommandAdapter.class, UserQueryAdapter.class,
         CouponPolicyService.class, CouponRewardService.class, CouponPolicyQueryAdapter.class,
         CouponPolicyCommandAdapter.class, CouponOrderQueryAdapter.class, CouponReservationQueryAdapter.class,
@@ -76,6 +79,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class PromotionCodeManagementServiceTest {
 
     @Autowired private PromotionCodeManagementUseCase managementUseCase;
+    @Autowired private PromotionCodeQueryUseCase queryUseCase;
     @Autowired private PromotionCodeRegistrationUseCase registrationUseCase;
     @Autowired private CouponPolicyUseCase policyUseCase;
     @Autowired private EntityManager entityManager;
@@ -195,6 +199,59 @@ class PromotionCodeManagementServiceTest {
     }
 
     @Test
+    @DisplayName("목록은 개인 추천코드를 제외하고 코드·상태·정책·등록 기간 조건을 적용한다")
+    void searchesCodes() {
+        tx(() -> entityManager.persist(RewardCode.personal(new RewardCodeText("SPRING22"), 1L)));
+        Long january = managementUseCase.create(new PromotionCodeSettingServiceRequest("SPRING1", policyId,
+                ISSUED_AT, ISSUED_AT.plusDays(10), 5)).rewardCodeId();
+        Long always = managementUseCase.create(setting("SPRING2", otherPolicyId, null)).rewardCodeId();
+        managementUseCase.changeStatus(always, false);
+        registrationUseCase.register(saveCustomer("customer"), "SPRING1");
+
+        assertThat(search(null, null, null, null, null)).containsExactly(always, january);
+        assertThat(search("ring1", null, null, null, null)).containsExactly(january);
+        assertThat(search(null, true, null, null, null)).containsExactly(january);
+        assertThat(search(null, null, otherPolicyId, null, null)).containsExactly(always);
+        assertThat(search(null, null, null, ISSUED_AT.plusDays(10), null)).containsExactly(always);
+        assertThat(search(null, null, null, null, ISSUED_AT)).containsExactly(always);
+        assertThat(search(null, null, null, ISSUED_AT.plusDays(9), ISSUED_AT.plusDays(20))).containsExactly(always, january);
+        PromotionCodeDTO code = queryUseCase.searchCodes(
+                new PromotionCodeListServiceRequest(2, 1, null, null, null, null, null)).getContent().getFirst();
+        assertThat(code.registrantCount()).isEqualTo(1);
+        assertThat(code.remainingCount()).isEqualTo(4);
+        assertThat(code.couponPolicy().policyId()).isEqualTo(policyId);
+    }
+
+    @Test
+    @DisplayName("등록 이력은 해당 코드의 회원과 지급 쿠폰을 최신순으로 보여주고 만료된 쿠폰은 만료로 표시한다")
+    void getsRegistrations() {
+        Long id = managementUseCase.create(setting("WELCOME", policyId, 5)).rewardCodeId();
+        managementUseCase.create(setting("OTHER", policyId, 5));
+        Long first = saveCustomer("first");
+        Long second = saveCustomer("second");
+        var firstCoupon = registrationUseCase.register(first, "WELCOME").coupon();
+        registrationUseCase.register(first, "OTHER");
+        when(clock.instant()).thenReturn(ISSUED_AT.plusHours(1).toInstant(ZoneOffset.UTC));
+        registrationUseCase.register(second, "WELCOME");
+
+        var page = queryUseCase.getRegistrations(id, 1, 20);
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.getContent()).extracting("userId").containsExactly(second, first);
+        assertThat(page.getContent().get(1)).satisfies(registration -> {
+            assertThat(registration.name()).isEqualTo("first");
+            assertThat(registration.email()).isEqualTo("first@example.com");
+            assertThat(registration.registeredAt()).isEqualTo(ISSUED_AT);
+            assertThat(registration.memberCouponId()).isEqualTo(firstCoupon.memberCouponId());
+            assertThat(registration.couponTitle()).isEqualTo("신규 고객 할인");
+            assertThat(registration.couponStatus()).isEqualTo(MemberCouponStatus.AVAILABLE);
+        });
+        when(clock.instant()).thenReturn(ISSUED_AT.plusDays(5).toInstant(ZoneOffset.UTC));
+        assertThat(queryUseCase.getRegistrations(id, 2, 1).getContent()).extracting("couponStatus")
+                .containsExactly(MemberCouponStatus.EXPIRED);
+        assertRejected(() -> queryUseCase.getRegistrations(999L, 1, 20), ErrorCode.REWARD_CODE_NOT_FOUND);
+    }
+
+    @Test
     @DisplayName("쿠폰을 발급하는 사이 관리자가 정책을 바꾸면 이전 정책의 쿠폰을 남기지 않고 등록을 거부한다")
     void rejectsRegistrationWhenPolicyChangesDuringIssue() {
         Long id = managementUseCase.create(setting("WELCOME", policyId, null)).rewardCodeId();
@@ -247,6 +304,11 @@ class PromotionCodeManagementServiceTest {
         assertThat(code.getIssuedCount()).isEqualTo(success).isLessThanOrEqualTo(code.getIssuanceLimit());
         assertThat(count("CodeRegistration")).isEqualTo(success);
         assertThat(count("MemberCoupon")).isEqualTo(success);
+    }
+
+    private List<Long> search(String keyword, Boolean active, Long couponPolicyId, LocalDateTime from, LocalDateTime to) {
+        return queryUseCase.searchCodes(new PromotionCodeListServiceRequest(1, 20, keyword, active, couponPolicyId, from, to))
+                .map(PromotionCodeDTO::rewardCodeId).getContent();
     }
 
     /** 다음 쿠폰 저장 직전에 다른 트랜잭션에서 관리자의 변경을 완료한다. */

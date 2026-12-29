@@ -61,6 +61,7 @@ public enum ErrorCode {
     REWARD_CODE_ALREADY_REGISTERED("고객이 등록한 적이 있는 코드는 코드 문자열과 쿠폰 정책을 변경할 수 없습니다."),
     REWARD_CODE_LIMIT_BELOW_ISSUED("발급 한도는 이미 발급한 수량보다 작게 설정할 수 없습니다."),
     REWARD_CODE_CHANGED("코드 정보가 변경되었습니다. 다시 시도해 주세요."),
+    INVALID_SEARCH_PERIOD("조회 시작일은 종료일보다 늦을 수 없습니다."),
     REWARD_CODE_CUSTOMER_ONLY("추천코드는 고객 회원만 사용할 수 있습니다."),
     REWARD_CODE_INACTIVE("사용이 중단된 코드입니다."),
     REWARD_CODE_OUTSIDE_PERIOD("코드를 등록할 수 있는 기간이 아닙니다."),

@@ -1,8 +1,8 @@
 package com.magambell.server.rewardcode.app.service;
 
-import com.magambell.server.coupon.app.port.in.CouponPolicyUseCase;
 import com.magambell.server.coupon.app.port.in.CouponRewardUseCase;
 import com.magambell.server.rewardcode.app.port.in.PromotionCodeManagementUseCase;
+import com.magambell.server.rewardcode.app.port.in.PromotionCodeQueryUseCase;
 import com.magambell.server.rewardcode.app.port.in.dto.PromotionCodeDTO;
 import com.magambell.server.rewardcode.app.port.in.request.PromotionCodeSettingServiceRequest;
 import com.magambell.server.rewardcode.app.port.out.RewardCodeCommandPort;
@@ -22,7 +22,7 @@ public class PromotionCodeManagementService implements PromotionCodeManagementUs
     private final RewardCodeQueryPort rewardCodeQueryPort;
     private final RewardCodeCommandPort rewardCodeCommandPort;
     private final CouponRewardUseCase couponRewardUseCase;
-    private final CouponPolicyUseCase couponPolicyUseCase;
+    private final PromotionCodeQueryUseCase promotionCodeQueryUseCase;
 
     @Override
     public PromotionCodeDTO create(PromotionCodeSettingServiceRequest request) {
@@ -57,6 +57,6 @@ public class PromotionCodeManagementService implements PromotionCodeManagementUs
     }
 
     private PromotionCodeDTO toDTO(RewardCode rewardCode) {
-        return PromotionCodeDTO.of(rewardCode, couponPolicyUseCase.getPolicy(rewardCode.getCouponPolicyId()));
+        return promotionCodeQueryUseCase.getCode(rewardCode.getId());
     }
 }

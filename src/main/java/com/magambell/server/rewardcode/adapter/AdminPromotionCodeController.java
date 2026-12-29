@@ -1,15 +1,22 @@
 package com.magambell.server.rewardcode.adapter;
 
+import com.magambell.server.common.PageQueryRequest;
+import com.magambell.server.common.PageResponse;
 import com.magambell.server.common.Response;
 import com.magambell.server.rewardcode.adapter.in.web.ChangePromotionCodeStatusRequest;
+import com.magambell.server.rewardcode.adapter.in.web.PromotionCodeListRequest;
 import com.magambell.server.rewardcode.adapter.in.web.PromotionCodeSettingRequest;
+import com.magambell.server.rewardcode.adapter.out.persistence.PromotionCodeRegistrationResponse;
 import com.magambell.server.rewardcode.adapter.out.persistence.PromotionCodeResponse;
 import com.magambell.server.rewardcode.app.port.in.PromotionCodeManagementUseCase;
+import com.magambell.server.rewardcode.app.port.in.PromotionCodeQueryUseCase;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminPromotionCodeController {
 
     private final PromotionCodeManagementUseCase promotionCodeManagementUseCase;
+    private final PromotionCodeQueryUseCase promotionCodeQueryUseCase;
 
     @Operation(summary = "바이트픽 코드 생성", description = "활성 상태로 생성합니다. 발급 기간이 아직 시작되지 않은 쿠폰 정책도 미리 연결할 수 있습니다.")
     @PostMapping("")
@@ -47,5 +55,28 @@ public class AdminPromotionCodeController {
                                                         @RequestBody @Validated final ChangePromotionCodeStatusRequest request) {
         return new Response<>(PromotionCodeResponse.from(
                 promotionCodeManagementUseCase.changeStatus(rewardCodeId, request.active())));
+    }
+
+    @Operation(summary = "바이트픽 코드 목록 조회", description = "최근 생성한 코드부터 발급 현황과 함께 제공합니다. 개인 추천코드는 포함하지 않습니다.")
+    @GetMapping("")
+    public Response<PageResponse<PromotionCodeResponse>> getCodes(
+            @ModelAttribute @Validated final PromotionCodeListRequest request) {
+        return new Response<>(PageResponse.from(promotionCodeQueryUseCase.searchCodes(request.toService()),
+                PromotionCodeResponse::from));
+    }
+
+    @Operation(summary = "바이트픽 코드 상세 조회", description = "기본 정보와 전체 한도·발급 수량·잔여 수량·등록 회원 수를 제공합니다.")
+    @GetMapping("/{rewardCodeId}")
+    public Response<PromotionCodeResponse> getCode(@PathVariable final Long rewardCodeId) {
+        return new Response<>(PromotionCodeResponse.from(promotionCodeQueryUseCase.getCode(rewardCodeId)));
+    }
+
+    @Operation(summary = "바이트픽 코드 등록 이력 조회", description = "등록 회원과 지급한 쿠폰을 최근 등록부터 제공합니다.")
+    @GetMapping("/{rewardCodeId}/registrations")
+    public Response<PageResponse<PromotionCodeRegistrationResponse>> getRegistrations(
+            @PathVariable final Long rewardCodeId, @ModelAttribute @Validated final PageQueryRequest request) {
+        return new Response<>(PageResponse.from(
+                promotionCodeQueryUseCase.getRegistrations(rewardCodeId, request.page(), request.size()),
+                PromotionCodeRegistrationResponse::from));
     }
 }
