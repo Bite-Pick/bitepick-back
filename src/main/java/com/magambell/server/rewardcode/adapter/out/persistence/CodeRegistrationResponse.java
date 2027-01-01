@@ -8,7 +8,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 public record CodeRegistrationResponse(
-        Long registrationId,
+        String registrationId,
         String code,
         @Schema(description = "한국 시간 및 +09:00 오프셋으로 제공하는 등록 시각")
         OffsetDateTime registeredAt,
@@ -17,7 +17,7 @@ public record CodeRegistrationResponse(
         MemberCouponResponse coupon
 ) {
     public static CodeRegistrationResponse from(CodeRegistrationDTO dto) {
-        return new CodeRegistrationResponse(dto.registrationId(), dto.code(),
+        return new CodeRegistrationResponse(dto.registrationId().toString(), dto.code(),
                 dto.registeredAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(ZoneId.of("Asia/Seoul")).toOffsetDateTime(),
                 dto.newlyRegistered(), MemberCouponResponse.from(dto.coupon()));
     }

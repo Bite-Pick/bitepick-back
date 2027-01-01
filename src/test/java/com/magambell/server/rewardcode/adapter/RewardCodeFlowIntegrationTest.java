@@ -132,7 +132,8 @@ class RewardCodeFlowIntegrationTest {
         assertPerformance(1, 0);
 
         // 가입 보상으로 받은 쿠폰을 첫 주문에 사용한다.
-        long couponId = coupons(friend).get(0).get("memberCouponId").asLong();
+        // 앱처럼 응답으로 받은 문자열 ID를 그대로 주문에 사용한다.
+        String couponId = coupons(friend).get(0).get("memberCouponId").textValue();
         String merchantUid = data(json(post("/api/v1/order"), Map.of("goodsId", goods.getId(), "quantity", 1, "totalPrice", 5000,
                 "pickupTime", LocalDate.now().plusDays(1) + "T12:00:00", "memberCouponId", couponId)), friend)
                 .get("merchantUid").asText();
