@@ -10,7 +10,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 public record MemberCouponResponse(
-        Long memberCouponId,
+        String memberCouponId,
         String title,
         String description,
         CouponDiscountType discountType,
@@ -29,7 +29,7 @@ public record MemberCouponResponse(
 
     public static MemberCouponResponse from(MemberCouponDTO dto) {
         OffsetDateTime expiresAt = dto.expiresAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(SEOUL).toOffsetDateTime();
-        return new MemberCouponResponse(dto.memberCouponId(), dto.title(), dto.description(), dto.discountType(),
+        return new MemberCouponResponse(dto.memberCouponId().toString(), dto.title(), dto.description(), dto.discountType(),
                 dto.discountValue(), dto.maximumDiscountAmount(), dto.minimumOrderAmount(), dto.status(),
                 dto.issuedAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(SEOUL).toOffsetDateTime(),
                 expiresAt, expiresAt.toLocalDate().minusDays(1));

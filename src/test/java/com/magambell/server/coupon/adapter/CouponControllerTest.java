@@ -1,5 +1,6 @@
 package com.magambell.server.coupon.adapter;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -46,6 +47,9 @@ import org.springframework.util.LinkedMultiValueMap;
 class CouponControllerTest {
 
     private static final String TOKEN = "Bearer coupon-test";
+    // JavaScript가 정확히 표현할 수 있는 정수보다 큰 실제 크기의 ID
+    private static final long GOODS_ID = 926725031122173952L;
+    private static final long COUPON_ID = 926725031122173953L;
 
     @Autowired
     private MockMvc mockMvc;
@@ -60,7 +64,7 @@ class CouponControllerTest {
     @DisplayName("인증된 고객 본인의 쿠폰을 기본 페이징으로 조회하고 한국 만료일을 응답한다")
     void getsOwnCouponsWithDefaultsAndKoreanExpiryDate() throws Exception {
         authenticate(UserRole.CUSTOMER);
-        var coupon = new MemberCouponDTO(123L, "1,000원 할인", "5,000원 이상 주문",
+        var coupon = new MemberCouponDTO(COUPON_ID, "1,000원 할인", "5,000원 이상 주문",
                 CouponDiscountType.FIXED_AMOUNT, 1000, null, 5000, MemberCouponStatus.AVAILABLE,
                 LocalDateTime.of(2026, 1, 1, 3, 0), LocalDateTime.of(2026, 1, 3, 15, 0));
         given(couponQueryUseCase.getMemberCoupons(any(), eq(42L)))
@@ -68,7 +72,8 @@ class CouponControllerTest {
 
         mockMvc.perform(get("/api/v1/coupon").header("Authorization", TOKEN).param("userId", "999"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.coupons[0].memberCouponId").value(123))
+                .andExpect(jsonPath("$.data.coupons[0].memberCouponId").isString())
+                .andExpect(jsonPath("$.data.coupons[0].memberCouponId").value("926725031122173953"))
                 .andExpect(jsonPath("$.data.coupons[0].issuedAt").value("2026-01-01T12:00:00+09:00"))
                 .andExpect(jsonPath("$.data.coupons[0].expiresAt").value("2026-01-04T00:00:00+09:00"))
                 .andExpect(jsonPath("$.data.coupons[0].expiryDate").value("2026-01-03"))
@@ -127,45 +132,56 @@ class CouponControllerTest {
     @DisplayName("주문별 쿠폰 목록은 인증 회원 ID와 상품·수량을 전달하고 예상 할인액을 응답한다")
     void getsAvailableCouponsForAuthenticatedCustomer() throws Exception {
         authenticate(UserRole.CUSTOMER);
-        var coupon = new MemberCouponDTO(123L, "1,000원 할인", "5,000원 이상 주문",
+        var coupon = new MemberCouponDTO(COUPON_ID, "1,000원 할인", "5,000원 이상 주문",
                 CouponDiscountType.FIXED_AMOUNT, 1000, null, 5000, MemberCouponStatus.AVAILABLE,
                 LocalDateTime.of(2026, 1, 1, 3, 0), LocalDateTime.of(2026, 1, 3, 15, 0));
         var amounts = new CouponDiscountResult(10000, 1000, 9000, 1000, 0);
         given(couponOrderQueryUseCase.getAvailableCoupons(any(), eq(42L)))
-                .willReturn(new AvailableCouponPageDTO(11L, 2, 5000, 10000,
+                .willReturn(new AvailableCouponPageDTO(GOODS_ID, 2, 5000, 10000,
                         List.of(new AvailableCouponDTO(coupon, amounts)), 1, 20, 1, 1, false));
 
         mockMvc.perform(get("/api/v1/coupon/available").header("Authorization", TOKEN)
-                        .param("goodsId", "11").param("quantity", "2")
+                        .param("goodsId", "926725031122173952").param("quantity", "2")
                         .param("userId", "999").param("unitPrice", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.unitPrice").value(5000))
                 .andExpect(jsonPath("$.data.orderAmount").value(10000))
-                .andExpect(jsonPath("$.data.coupons[0].coupon.memberCouponId").value(123))
+                .andExpect(jsonPath("$.data.goodsId").isString())
+                .andExpect(jsonPath("$.data.goodsId").value("926725031122173952"))
+                .andExpect(jsonPath("$.data.coupons[0].coupon.memberCouponId").isString())
+                .andExpect(jsonPath("$.data.coupons[0].coupon.memberCouponId").value("926725031122173953"))
                 .andExpect(jsonPath("$.data.coupons[0].discountAmount").value(1000))
                 .andExpect(jsonPath("$.data.coupons[0].paymentAmount").value(9000));
-        verify(couponOrderQueryUseCase).getAvailableCoupons(new AvailableCouponListServiceRequest(11L, 2, 1, 20), 42L);
+        verify(couponOrderQueryUseCase).getAvailableCoupons(new AvailableCouponListServiceRequest(GOODS_ID, 2, 1, 20), 42L);
     }
 
     @Test
     @DisplayName("선택 쿠폰의 견적과 쿠폰을 선택하지 않은 견적을 조회한다")
     void getsSelectedAndUndiscountedQuote() throws Exception {
         authenticate(UserRole.CUSTOMER);
-        given(couponOrderQueryUseCase.getQuote(new CouponQuoteServiceRequest(11L, 1, 123L), 42L))
-                .willReturn(new CouponQuoteDTO(11L, 1, 5000, 123L,
+        given(couponOrderQueryUseCase.getQuote(new CouponQuoteServiceRequest(GOODS_ID, 1, COUPON_ID), 42L))
+                .willReturn(new CouponQuoteDTO(GOODS_ID, 1, 5000, COUPON_ID,
                         new CouponDiscountResult(5000, 1000, 4000, 1000, 0)));
-        given(couponOrderQueryUseCase.getQuote(new CouponQuoteServiceRequest(11L, 1, null), 42L))
-                .willReturn(new CouponQuoteDTO(11L, 1, 5000, null, CouponDiscountResult.withoutCoupon(5000)));
+        given(couponOrderQueryUseCase.getQuote(new CouponQuoteServiceRequest(GOODS_ID, 1, null), 42L))
+                .willReturn(new CouponQuoteDTO(GOODS_ID, 1, 5000, null, CouponDiscountResult.withoutCoupon(5000)));
 
         mockMvc.perform(get("/api/v1/coupon/quote").header("Authorization", TOKEN)
-                        .param("goodsId", "11").param("quantity", "1").param("memberCouponId", "123"))
+                        .param("goodsId", "926725031122173952").param("quantity", "1")
+                        .param("memberCouponId", "926725031122173953"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.goodsId").isString())
+                .andExpect(jsonPath("$.data.goodsId").value("926725031122173952"))
+                .andExpect(jsonPath("$.data.memberCouponId").isString())
+                .andExpect(jsonPath("$.data.memberCouponId").value("926725031122173953"))
                 .andExpect(jsonPath("$.data.orderAmount").value(5000))
                 .andExpect(jsonPath("$.data.discountAmount").value(1000))
                 .andExpect(jsonPath("$.data.paymentAmount").value(4000));
         mockMvc.perform(get("/api/v1/coupon/quote").header("Authorization", TOKEN)
-                        .param("goodsId", "11").param("quantity", "1"))
+                        .param("goodsId", "926725031122173952").param("quantity", "1"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.goodsId").isString())
+                .andExpect(jsonPath("$.data.goodsId").value("926725031122173952"))
+                .andExpect(jsonPath("$.data.memberCouponId").value(nullValue()))
                 .andExpect(jsonPath("$.data.discountAmount").value(0))
                 .andExpect(jsonPath("$.data.paymentAmount").value(5000));
     }

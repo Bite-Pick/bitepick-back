@@ -66,19 +66,21 @@ class RewardCodeControllerTest {
     void registersPromotionCode() throws Exception {
         authenticate(UserRole.CUSTOMER);
         var registeredAt = LocalDateTime.of(2026, 1, 1, 3, 0);
-        var coupon = new MemberCouponDTO(123L, "1,000원 할인", "", CouponDiscountType.FIXED_AMOUNT, 1000, null, 5000,
-                MemberCouponStatus.AVAILABLE, registeredAt, LocalDateTime.of(2026, 1, 3, 15, 0));
+        var coupon = new MemberCouponDTO(926725031122173953L, "1,000원 할인", "",
+                CouponDiscountType.FIXED_AMOUNT, 1000, null, 5000, MemberCouponStatus.AVAILABLE, registeredAt, LocalDateTime.of(2026, 1, 3, 15, 0));
         given(promotionCodeRegistrationUseCase.register(42L, "welcome"))
-                .willReturn(new CodeRegistrationDTO(7L, "WELCOME", registeredAt, true, coupon));
+                .willReturn(new CodeRegistrationDTO(926725031122173954L, "WELCOME", registeredAt, true, coupon));
 
         mockMvc.perform(post("/api/v1/reward-code/registrations").header("Authorization", TOKEN)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"welcome\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.registrationId").value(7))
+                .andExpect(jsonPath("$.data.registrationId").isString())
+                .andExpect(jsonPath("$.data.registrationId").value("926725031122173954"))
                 .andExpect(jsonPath("$.data.code").value("WELCOME"))
                 .andExpect(jsonPath("$.data.registeredAt").value("2026-01-01T12:00:00+09:00"))
                 .andExpect(jsonPath("$.data.newlyRegistered").value(true))
-                .andExpect(jsonPath("$.data.coupon.memberCouponId").value(123))
+                .andExpect(jsonPath("$.data.coupon.memberCouponId").isString())
+                .andExpect(jsonPath("$.data.coupon.memberCouponId").value("926725031122173953"))
                 .andExpect(jsonPath("$.data.coupon.expiryDate").value("2026-01-03"));
     }
 
