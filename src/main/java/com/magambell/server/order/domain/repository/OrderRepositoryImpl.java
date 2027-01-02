@@ -21,6 +21,7 @@ import com.magambell.server.order.domain.entity.OrderGoods;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.order.domain.enums.PickupNotificationStatus;
 import com.magambell.server.order.domain.enums.ReviewReminderStatus;
+import com.magambell.server.payment.domain.enums.RefundStatus;
 import com.magambell.server.store.domain.enums.Approved;
 import com.magambell.server.user.domain.enums.UserRole;
 import com.magambell.server.user.domain.enums.UserStatus;
@@ -128,6 +129,7 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
                         user.userStatus.eq(UserStatus.ACTIVE),
                         user.id.eq(userId),
                         order.orderStatus.notIn(OrderStatus.PENDING, OrderStatus.FAILED),
+                        isNotCanceledWithoutPayment(),
                         JPAExpressions.selectOne()
                                 .from(orderGoods)
                                 .innerJoin(goods).on(goods.id.eq(orderGoods.goods.id))
@@ -264,7 +266,8 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
         where.and(owner.id.eq(userId))
                 .and(owner.userRole.eq(UserRole.OWNER))
                 .and(owner.userStatus.eq(UserStatus.ACTIVE))
-                .and(buildOrderStatusCondition(orderStatus));
+                .and(buildOrderStatusCondition(orderStatus))
+                .and(isNotCanceledWithoutPayment());
 
         return queryFactory
                 .select(order, orderGoods, goods, store, customer)
@@ -412,6 +415,26 @@ public class OrderRepositoryImpl implements OrderRepositoryCustom {
     // 쿠폰 도입 전 주문은 결제 금액 컬럼이 null이며, 할인이 없었으므로 주문 금액과 같다.
     private NumberExpression<Integer> paymentAmount() {
         return order.paymentAmount.coalesce(order.totalPrice);
+    }
+
+    /**
+     * 결제하지 않고 취소한 주문은 목록에서 제외한다.
+     * 취소 후 늦게 결제된 주문은 paidAt이 없어도 환불이 진행 중이거나 완료됐으면 노출한다.
+     */
+    private BooleanExpression isNotCanceledWithoutPayment() {
+        BooleanExpression hasRefund = JPAExpressions.selectOne()
+                .from(paymentRefund)
+                .where(
+                        paymentRefund.merchantUid.eq(payment.merchantUid),
+                        paymentRefund.status.ne(RefundStatus.CONFIRMED).or(paymentRefund.refundedAmount.gt(0))
+                )
+                .exists();
+
+        return order.orderStatus.ne(OrderStatus.CANCELED)
+                .or(JPAExpressions.selectOne()
+                        .from(payment)
+                        .where(payment.order.id.eq(order.id), payment.paidAt.isNull(), hasRefund.not())
+                        .notExists());
     }
 
     private BooleanBuilder buildOrderStatusCondition(OrderStatus orderStatus) {
