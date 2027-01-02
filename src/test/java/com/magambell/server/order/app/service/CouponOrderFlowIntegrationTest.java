@@ -56,6 +56,7 @@ import com.magambell.server.order.app.port.in.request.OwnerOrderListServiceReque
 import com.magambell.server.order.app.port.out.response.CreateOrderResponseDTO;
 import com.magambell.server.order.app.port.out.response.OrderStoreSalesSummaryDTO;
 import com.magambell.server.order.app.port.out.response.OrderListDTO;
+import com.magambell.server.order.app.port.out.response.OrderStoreListDTO;
 import com.magambell.server.order.domain.enums.OrderRefundStatus;
 import com.magambell.server.order.domain.enums.OrderStatus;
 import com.magambell.server.payment.adapter.out.persistence.PaymentCommandAdapter;
@@ -201,7 +202,7 @@ class CouponOrderFlowIntegrationTest {
             assertThat(order.couponDiscountAmount()).isEqualTo(1001);
             assertThat(order.paymentAmount()).isEqualTo(10109);
         });
-        assertThat(orderUseCase.getOrderStoreList(new OwnerOrderListServiceRequest(1, 10, null), owner.getId()))
+        assertThat(ownerOrders())
                 .singleElement().satisfies(order -> {
                     assertThat(order.platformDiscountAmount()).isEqualTo(701);
                     assertThat(order.storeDiscountAmount()).isEqualTo(300);
@@ -278,6 +279,26 @@ class CouponOrderFlowIntegrationTest {
         assertThat(create(couponId).totalAmount()).isEqualTo(10109);
     }
 
+    @Test
+    @DisplayName("결제창을 닫고 취소하면 쿠폰을 바로 다시 쓸 수 있고 목록에서 제외하며, 늦게 결제되면 환불 내역과 함께 노출한다")
+    void hidesUnpaidCancellationUntilLatePaymentIsRefunded() {
+        var canceled = create(couponId);
+        orderUseCase.cancelOrder(orderId(canceled), customer.getId());
+
+        assertThat(couponStatus()).isEqualTo(MemberCouponStatus.AVAILABLE);
+        assertThat(customerOrders()).isEmpty();
+        assertThat(ownerOrders()).isEmpty();
+        assertThat(create(couponId).totalAmount()).isEqualTo(10109);
+
+        portOne.pay(canceled);
+        webhook(canceled, PaymentStatus.PAID);
+
+        assertThat(portOne.refunds).containsExactly(Map.entry(canceled.merchantUid(), 10109));
+        assertThat(couponStatus()).isEqualTo(MemberCouponStatus.RESERVED);
+        assertThat(customerOrders()).extracting(OrderListDTO::orderId).containsExactly(orderId(canceled));
+        assertThat(ownerOrders()).extracting(OrderStoreListDTO::orderId).containsExactly(orderId(canceled));
+    }
+
     @RepeatedTest(3)
     @DisplayName("고객 취소와 결제 성공이 동시에 도착해도 결제액은 한 번만 환불되고 쿠폰과 재고가 복구된다")
     void settlesConcurrentCancellationAndPayment() throws Exception {
@@ -333,6 +354,10 @@ class CouponOrderFlowIntegrationTest {
 
     private void reconcile(CreateOrderResponseDTO created) {
         reconciliation.reconcile(created.merchantUid(), LocalDateTime.now().plusMinutes(1));
+    }
+
+    private List<OrderStoreListDTO> ownerOrders() {
+        return orderUseCase.getOrderStoreList(new OwnerOrderListServiceRequest(1, 10, null), owner.getId());
     }
 
     private List<OrderListDTO> customerOrders() {

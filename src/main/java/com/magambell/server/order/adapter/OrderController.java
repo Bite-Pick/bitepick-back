@@ -65,7 +65,7 @@ public class OrderController {
     }
 
     @PreAuthorize("hasRole('CUSTOMER')")
-    @Operation(summary = "고객 주문내역", description = "totalPrice는 할인 전 금액, paymentAmount는 고객 결제 금액입니다. 쿠폰 도입 전 주문은 할인액이 0이고 두 금액이 같습니다.")
+    @Operation(summary = "고객 주문내역", description = "totalPrice는 할인 전 금액, paymentAmount는 고객 결제 금액입니다. 쿠폰 도입 전 주문은 할인액이 0이고 두 금액이 같습니다. 결제하지 않고 취소한 주문은 목록에서 제외합니다.")
     @ApiResponse(responseCode = "200", content = {
             @Content(schema = @Schema(implementation = OrderListResponse.class))})
     @GetMapping("")
@@ -104,7 +104,7 @@ public class OrderController {
     }
 
     @PreAuthorize("hasRole('OWNER')")
-    @Operation(summary = "사장님 주문내역", description = "totalPrice는 할인 전 금액입니다. 쿠폰 할인액을 플랫폼 부담액과 매장 부담액으로 나누어 제공합니다.")
+    @Operation(summary = "사장님 주문내역", description = "totalPrice는 할인 전 금액입니다. 쿠폰 할인액을 플랫폼 부담액과 매장 부담액으로 나누어 제공합니다. 결제하지 않고 취소한 주문은 목록에서 제외합니다.")
     @ApiResponse(responseCode = "200", content = {
             @Content(schema = @Schema(implementation = OrderStoreListResponse.class))})
     @GetMapping("/store")
